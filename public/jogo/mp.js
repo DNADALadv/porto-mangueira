@@ -47,7 +47,7 @@ const send = m => { if (sock?.readyState === 1) sock.send(JSON.stringify(m)); };
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 function makePeer(info) {
-  const model = buildHuman({ variant: 'soldier', tint: new THREE.Color(info.color).getHex() });
+  const model = buildHuman({ variant: 'heroi', tint: new THREE.Color(info.color).getHex() }); // [battle] mesmo personagem (tem pose de dirigir/sentar)
   G.scene.add(model.root);
   const label = makeLabel(info.name, info.color, 'rgba(0,0,0,.65)', 1.0); label.position.y = 2.35; model.root.add(label);
   const p = { id: info.id, name: info.name, color: info.color, model, label, pos: new THREE.Vector3(), tgt: null, buf: [], yaw: 0, phase: 0, veh: null, vehType: null, dead: false, w: 'pistola' };
@@ -117,6 +117,7 @@ function connect() {
       case 'chat': G.feed?.(`💬 <b style="color:${esc(m.color)}">${esc(m.name)}</b>: ${esc(m.text)}`, 'chat'); break;
       case 'pong': net.ping = Math.round(performance.now() - m.c); updateList(); break;
       case 'err': G.announce?.('🌐 ONLINE', m.msg, '#ff6b6b'); break;
+      default: G.onMpMsg?.(m); // [battle] voz (rtc)
     }
   };
 }
@@ -140,7 +141,7 @@ export function initOnline(name) {
       const t = prompt('Mensagem para quem está jogando:'); if (t && t.trim()) send({ t: 'chat', text: t.trim() });
       document.querySelector('#game canvas')?.requestPointerLock?.();
     },
-    peers, net,
+    peers, net, me: () => myId, send, // [battle]
   };
 }
 
@@ -160,12 +161,14 @@ export function updateOnline(dt) {
       vc: c?.model?.userData?.paintHex ?? c?.model?.userData?.paint?.color?.getHex?.(), sp: c ? +c.speed.toFixed(1) : 0,
       w: P.weapon, aim: !!(G.mouse.right || G.mouse.down), dead: !!P.dead, sw: !!P.swim, in: !!G.interior, hp: Math.round(P.hp),
     };
+    try { Object.assign(st, G.mpExtra?.() || {}); } catch {} // [battle] carona, horário, voo
     const key = JSON.stringify(st);
     if (key !== lastSent || Math.random() < 0.08) { send({ t: 'st', s: st }); lastSent = key; }
   }
   // ---- desenha os outros ----
   for (const p of peers.values()) {
     const st = p.tgt; if (!st) { p.model.root.visible = false; continue; }
+    if (G.mpPeerHook?.(p, dt)) continue; // [battle] de carona / voando: posicionado pelo online2.js
     const k = Math.min(1, dt * 12);
     const before = p.pos.clone();
     // interpolação: desenha 120 ms no passado, entre os dois estados que cercam esse instante
@@ -193,6 +196,7 @@ export function updateOnline(dt) {
       else {
         if (p.veh.boat) vm.position.y = p.pos.y; else if (!p.veh.T.bike) vm.position.y = p.pos.y;
         vm.rotation.set(-(st.vp || 0), p.vyaw, st.vr || 0);
+        if (!p.veh.T?.bike && G.mpSeatDriver) { G.mpSeatDriver(p); m.root.visible = !st.in; } // [battle] amigo sentado ao volante (antes sumia)
         if (vm.userData.body && p.veh.T?.bike) vm.userData.body.rotation.z = -Math.max(-1, Math.min(1, (st.sp || 0) / 54)) * angleDiff(p.vyaw, st.vy) * 3;
         for (const [i, w] of (vm.userData.wheels || []).entries()) { w.rotation.x += (st.sp || 0) * dt / 0.42; void i; }
       }
@@ -207,6 +211,7 @@ export function updateOnline(dt) {
       continue;
     }
     // a pé
+    if (m._base != null && m.root.scale.x !== m._base) m.root.scale.setScalar(m._base); // [battle] saiu do carro: tamanho normal
     m.root.position.copy(p.pos); m.root.rotation.order = 'XYZ'; m.root.rotation.set(0, p.yaw, 0);
     if (m.heldWeapon !== st.w) setHeldWeapon(m, st.w);
     const move = st.dead ? 0 : Math.min(1, moved / 5);

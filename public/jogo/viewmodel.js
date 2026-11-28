@@ -327,6 +327,27 @@ function build(id) {
     rig.sightY = box.max.y - 0.012 - rig.g.position.y; mz = rg.getObjectByName('muzzle'); rig.P.mag = null; rig.P.slide = null; rig.P.pump = null;
     // a coronha real vai até o ombro: empurra a arma para a frente para ela não tampar a tela
     const back = Math.max(0, box.max.z - 0.05); rig.hip = [rig.hip[0] + 0.035, rig.hip[1] - 0.075, rig.hip[2] - back * 0.5]; rig.ads = rig.ads - back * 0.55; VM.realTilt = 0.08;
+    // [battle] pente de verdade: AK = peça mais baixa e alta; A91 = peças "Mag" abaixo do corpo; RPG = o foguete
+    try {
+      const all = []; rg.traverse(o => { if (o.isMesh && o.visible) { const b = new THREE.Box3().setFromObject(o); all.push({ o, b, c: b.getCenter(new V()), s: b.getSize(new V()) }); } });
+      let mag = [];
+      if (id === 'metralhadora') { const low = all.filter(x => x.s.y > (box.max.y - box.min.y) * 0.45).sort((a, b) => a.c.y - b.c.y)[0]; if (low) mag = [low]; }
+      else if (id === 'smg') mag = all.filter(x => /mag/i.test(x.o.material?.name || x.o.name) && x.c.y < box.min.y + (box.max.y - box.min.y) * 0.55);
+      else if (id === 'lanca') mag = all.filter(x => /rocket/i.test(x.o.name));
+      if (mag.length) {
+        const mb = new THREE.Box3(); for (const x of mag) mb.union(x.b);
+        const top = new V((mb.min.x + mb.max.x) / 2, mb.max.y, (mb.min.z + mb.max.z) / 2); rig.g.worldToLocal(top);
+        const mg = new THREE.Group(); mg.position.copy(top); rig.g.add(mg); rig.g.updateMatrixWorld(true);
+        for (const x of mag) { x.o.visible = true; mg.attach(x.o); }
+        rig.P.mag = mg; rig.realMag = id === 'lanca' ? 'rocket' : 'box';
+      }
+      // red dot em cima do receptor dos fuzis (a mira no centro da tela passa a ser o ponto vermelho)
+      if (id === 'metralhadora' || id === 'smg') {
+        const zMid = box.min.z + (box.max.z - box.min.z) * (id === 'smg' ? 0.62 : 0.58), lp = new V(0, box.max.y, zMid); rig.g.worldToLocal(lp);
+        const dot = new THREE.Group(); rig.g.add(dot);
+        rig.sightY = redDot(dot, lp.y + 0.024, lp.z) - rig.g.position.y * 0; rig.redDot = true;
+      }
+    } catch (e) { console.warn('pente real', e); }
   }
   rig.g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
   if (!mz) { mz = new THREE.Object3D(); mz.position.set(...rig.muzzle); rig.g.add(mz); } VM.muzzle = mz;
@@ -368,7 +389,26 @@ export function updateViewmodel(dt, P, moving, running) {
   const Pp = R.P;
   if (Pp.slide) Pp.slide.position.z = Math.min(1, VM.kick * 1.6) * 0.035 + (P.reloading > 0 && rl > 0.8 ? (1 - rl) * 0.15 : 0);
   if (Pp.pump) { VM.pumpT = Math.max(0, (VM.pumpT || 0) - dt); Pp.pump.position.z = Math.sin(clamp(1 - VM.pumpT / 0.45, 0, 1) * Math.PI) * 0.07 * (VM.pumpT > 0 ? 1 : 0); }
-  if (Pp.mag) { const b = Pp.mag.userData.base; const out = rl < 0 ? 0 : rl < 0.35 ? rl / 0.35 : rl < 0.55 ? 1 : Math.max(0, 1 - (rl - 0.55) / 0.3); Pp.mag.position.set(b.x, b.y - out * 0.22, b.z + out * 0.03); Pp.mag.visible = !(rl > 0.3 && rl < 0.6); }
+  if (Pp.mag && R.realMag === 'rocket') { // RPG: o foguete sai da frente do tubo e o novo entra encaixando
+    const b = Pp.mag.userData.base; let z = 0, vis = true;
+    if (rl >= 0) { if (rl < 0.25) vis = rl < 0.05; else if (rl < 0.7) { const t = (rl - 0.25) / 0.45; z = -(1 - t) * 0.35; } }
+    Pp.mag.position.set(b.x, b.y, b.z + z); Pp.mag.visible = vis;
+  } else if (Pp.mag) {
+    const b = Pp.mag.userData.base; let y = 0, z = 0, rx = 0, vis = true;
+    if (rl >= 0) {
+      if (rl < 0.12) { /* arma inclina, o dedo aperta a trava */ }
+      else if (rl < 0.32) { const t = (rl - 0.12) / 0.2; y = -t * t * 0.4; z = t * 0.03; rx = t * 0.7; }      // pente vazio cai girando
+      else if (rl < 0.42) vis = false;                                                                          // mão vai buscar o novo
+      else if (rl < 0.62) { const t = (rl - 0.42) / 0.2, e = 1 - (1 - t) * (1 - t); y = -(1 - e) * 0.24; z = (1 - e) * 0.05; rx = R.realMag ? (1 - e) * -0.45 : 0; } // novo sobe inclinado (balanço da AK)
+      else if (rl < 0.68) { const t = (rl - 0.62) / 0.06; y = -(1 - t) * 0.012; }                                // encaixa
+    }
+    Pp.mag.position.set(b.x, b.y + y, b.z + z); Pp.mag.rotation.x = rx; Pp.mag.visible = vis;
+    // sons: trava solta, pente encaixa, ferrolho
+    const pr = VM.lastRl ?? -1;
+    if (rl >= 0) { if (pr < 0.13 && rl >= 0.13) clickSnd(0.06, 2600, 0.25); if (pr < 0.6 && rl >= 0.6) clickSnd(0.09, 1400, 0.45); if (pr < 0.8 && rl >= 0.8) { clickSnd(0.05, 3200, 0.35); setTimeout(() => clickSnd(0.07, 1800, 0.4), 110); } }
+    if (rl >= 0.78 && rl < 0.92) { const t = Math.sin((rl - 0.78) / 0.14 * Math.PI); g.position.z += t * 0.025; g.rotation.z += t * 0.12; } // puxa o ferrolho
+  }
+  VM.lastRl = rl;
   if (Pp.left && Pp.leftBase && Pp.mag && !Pp.pump) { // a mão esquerda vai buscar o pente
     const b = Pp.mag.userData.base, k = rw;
     Pp.left.position.set(Pp.leftBase.x + (b.x - Pp.leftBase.x) * k, Pp.leftBase.y + (b.y - 0.12 - Pp.leftBase.y) * k, Pp.leftBase.z + (b.z - Pp.leftBase.z) * k);
@@ -384,6 +424,13 @@ export function updateViewmodel(dt, P, moving, running) {
     const t = el >= 0 && el < 0.28 ? Math.sin(el / 0.28 * Math.PI) : 0;
     for (const k of ['R', 'L']) { const f = Pp[k], b = f.userData.base, act = (k === 'R') === (VM.side > 0); f.position.set(b.x * (act ? 1 - t * 0.7 : 1), b.y + (act ? t * 0.06 : 0), b.z - (act ? t * 0.22 : 0)); }
   }
+}
+let _ac = null;
+function clickSnd(dur, freq, vol) {
+  try { _ac ||= new (window.AudioContext || window.webkitAudioContext)(); const a = _ac, t = a.currentTime, n = Math.floor(a.sampleRate * dur), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (a.sampleRate * dur * 0.25));
+    const s = a.createBufferSource(); s.buffer = b; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2; const g = a.createGain();
+    g.gain.value = vol * (G.muted ? 0 : 1) * (G.settings?.volumeGeral ?? 0.8) * (G.settings?.volumeEfeitos ?? 1); s.connect(f); f.connect(g); g.connect(a.destination); s.start(t); } catch {}
 }
 export function viewmodelKick(n = 1) { VM.kick = Math.min(1.4, VM.kick + n); if (VM.id === 'escopeta') VM.pumpT = 0.75; }
 export function viewmodelMuzzle() { return VM.root?.visible && VM.rig && !VM.rig.melee ? VM.muzzle : null; }

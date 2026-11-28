@@ -31,7 +31,7 @@ function juntar(c) {
     _inv.copy(N.matrixWorld).invert();
     const grupos = new Map();
     N.traverse(o => {
-      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o === N || Array.isArray(o.material) || !o.visible || o.userData.dmgDecal) return;
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o === N || Array.isArray(o.material) || !o.visible || o.userData.dmgDecal || o.userData.naoJuntar) return;
       let p = o.parent, vis = true; while (p && !cont.has(p)) { if (!p.visible) vis = false; p = p.parent; }
       if (p !== N || !vis || Object.keys(o.geometry.morphAttributes || {}).length) return;
       if (/Glass_(Driver|Passa?e?nger|Rear|back)|Windshield|Rear_windows?|Glass_Body|Body_?glass|Headlights?_Glass|Taillights?_Glass|Bumper_(front|rear)(?!_inner)/i.test(o.name)) return; // [battle] vidros e para-choques ficam soltos (quebram e caem um por um)

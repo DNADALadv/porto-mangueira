@@ -24,7 +24,7 @@ for (const [s, S] of [['l', 'L'], ['r', 'R']]) {
   for (let i = 1; i <= 3; i++) MAP[`thumb_0${i}_${s}`] = `DEF-thumb0${i}${S}`;
 }
 // nome no jogo -> animação da biblioteca
-const CLIPES = { Idle: 'Idle_Loop', Walk: 'Walk_Loop', Run: 'Jog_Fwd_Loop', Sprint: 'Sprint_Loop', Jab: 'Punch_Jab', Cross: 'Punch_Cross', Roll: 'Roll', Jump: 'Jump_Loop', Hit: 'Hit_Chest', Drive: 'Driving_Loop', Swim: 'Swim_Fwd_Loop', Fly: 'Spell_Simple_Idle_Loop', Hover: 'Swim_Idle_Loop' }; // [battle] Fly = braço esticado (voo do herói), Hover = flutuando
+const CLIPES = { Idle: 'Idle_Loop', Walk: 'Walk_Loop', Run: 'Jog_Fwd_Loop', Sprint: 'Sprint_Loop', Jab: 'Punch_Jab', Cross: 'Punch_Cross', Roll: 'Roll', Jump: 'Jump_Loop', Hit: 'Hit_Chest', Drive: 'Driving_Loop', Swim: 'Swim_Fwd_Loop', Fly: 'Spell_Simple_Idle_Loop', Hover: 'Swim_Idle_Loop', Interact: 'Interact' }; // [battle] Fly = braço esticado (voo do herói), Hover = flutuando
 
 let clipsProntos = null;
 function skinned(o) { let s = null; o.traverse(x => { if (!s && x.isSkinnedMesh) s = x; }); return s; }

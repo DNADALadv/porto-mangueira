@@ -12,7 +12,7 @@ const num = (v, lim = 1e5) => { const x = Number(v); return Number.isFinite(x) ?
 
 export function attachMultiplayer(httpServer, { path = '/ws', seed = 0, log = console.log } = {}) {
   // noServer: só pega as conexões do caminho /ws (o resto, como o socket.io do painel da live, continua funcionando)
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024, perMessageDeflate: false });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false });
   httpServer.on('upgrade', (req, socket, head) => {
     let p = ''; try { p = new URL(req.url, 'http://x').pathname; } catch {}
     if (p !== path) return;
@@ -27,13 +27,13 @@ export function attachMultiplayer(httpServer, { path = '/ws', seed = 0, log = co
 
   wss.on('connection', (ws, req) => {
     let me = null, r = null;
-    const rate = { st: 0, shot: 0, hit: 0, chat: 0, t: Date.now() };
+    const rate = { st: 0, shot: 0, hit: 0, chat: 0, rtc: 0, t: Date.now() };
     ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
 
     ws.on('message', raw => {
       let m; try { m = JSON.parse(raw); } catch { return; }
       if (!m || typeof m.t !== 'string') return;
-      const now = Date.now(); if (now - rate.t > 1000) { rate.st = rate.shot = rate.hit = rate.chat = 0; rate.t = now; }
+      const now = Date.now(); if (now - rate.t > 1000) { rate.st = rate.shot = rate.hit = rate.chat = rate.rtc = 0; rate.t = now; }
 
       if (m.t === 'join') {
         if (me) return;
@@ -57,6 +57,7 @@ export function attachMultiplayer(httpServer, { path = '/ws', seed = 0, log = co
             x: num(s.x, 5000), y: num(s.y, 2000), z: num(s.z, 5000), yaw: num(s.yaw, 100),
             v: s.v ? clean(s.v, 16) : null, vy: num(s.vy, 100), vp: num(s.vp, 10), vr: num(s.vr, 10), vc: s.vc != null ? num(s.vc, 0xffffff) : null, sp: num(s.sp, 200),
             w: clean(s.w, 16), aim: !!s.aim, dead: !!s.dead, sw: !!s.sw, in: !!s.in, hp: num(s.hp, 1000),
+            cr: s.cr ? clean(s.cr, 12) : null, dt: s.dt != null ? num(s.dt, 1) : null, rn: s.rn ? 1 : 0, fl: !!s.fl, hero: !!s.hero, // [battle] carona, horário/chuva do anfitrião, voando, modo herói
           };
           me.dirty = true; return;
         }
@@ -70,6 +71,11 @@ export function attachMultiplayer(httpServer, { path = '/ws', seed = 0, log = co
         }
         case 'dead': broadcast(r, { t: 'kill', killer: clean(m.killer, 18), victim: me.name }); return;
         case 'chat': if (++rate.chat > 2) return; { const text = clean(m.text, 120); if (text) broadcast(r, { t: 'chat', id: me.id, name: me.name, color: me.color, text }); } return;
+        case 'rtc': { // [battle] sinalização da chamada de voz (WebRTC): só repassa para o outro jogador da mesma sala
+          if (++rate.rtc > 60) return;
+          const v = r.players.get(String(m.to)); if (!v || typeof m.d !== 'object') return;
+          send(v.ws, { t: 'rtc', from: me.id, d: m.d }); return;
+        }
         case 'ping': send(ws, { t: 'pong', c: m.c }); return;
       }
     });
