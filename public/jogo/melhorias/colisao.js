@@ -47,7 +47,7 @@ function jogador(P) {
     const ra = (a.radius || 0.45) * (a.K?.scale || 1) * 0.85;
     // civil sai da frente; inimigo comum divide; bicho grande ou chefão não se mexe
     const k = ra > 1 || a.K?.boss ? 1 : a.kind === 'civil' ? 0.25 : 0.5;
-    if (separa(P.pos, r, a.pos, ra, k) && k < 1) { collideCircle(a.pos, a.radius || 0.4); a.model.root.position.x = a.pos.x; a.model.root.position.z = a.pos.z; }
+    if (separa(P.pos, r, a.pos, ra, k) && k < 1) { collideCircle(a.pos, a.radius || 0.4, 0, true); a.model.root.position.x = a.pos.x; a.model.root.position.z = a.pos.z; }
   }
   collideCircle(P.pos, r, P.pos.y + 0.05);
 }
@@ -66,7 +66,7 @@ Actor.prototype.update = function (dt) {
     const ro = (o.radius || 0.45) * (o.K?.scale || 1) * 0.85;
     if (separa(this.pos, r, o.pos, ro, 0.5)) { mexeu = true; o.model.root.position.x = o.pos.x; o.model.root.position.z = o.pos.z; }
   }
-  if (mexeu) { collideCircle(this.pos, this.radius || 0.4); this.model.root.position.x = this.pos.x; this.model.root.position.z = this.pos.z; }
+  if (mexeu) { collideCircle(this.pos, this.radius || 0.4, 0, true); this.model.root.position.x = this.pos.x; this.model.root.position.z = this.pos.z; }
 };
 
 G.colisao = { jogador, foraDoCarro };

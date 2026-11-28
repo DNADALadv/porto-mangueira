@@ -233,7 +233,7 @@ function pose(m, nome, w, u, yaw) {
 function passoCombate(dt, P) {
   if (lentoAte && performance.now() > lentoAte) { if (G.slowmo === lentoVal) G.slowmo = 1; lentoAte = 0; }
   for (const a of G.actors) {
-    if (a._kb) { const k = a._kb; a.pos.x += k.x * dt; a.pos.z += k.z * dt; collideCircle(a.pos, a.radius || 0.4); k.t -= dt; if (k.t <= 0) a._kb = null; }
+    if (a._kb) { const k = a._kb; a.pos.x += k.x * dt; a.pos.z += k.z * dt; collideCircle(a.pos, a.radius || 0.4, 0, true); k.t -= dt; if (k.t <= 0) a._kb = null; }
     if (a._stunAte != null && (G.t > a._stunAte || a.dead)) { a.stay = a._stayOrig; a._stunAte = null; }
   }
   // sentido de perigo: o golpe/tiro inimigo mais próximo de acontecer

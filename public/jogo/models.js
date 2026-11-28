@@ -245,6 +245,36 @@ export function buildMonster(kind) {
   if (kind === 'fantasma') inner.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.82; o.material.emissive = new THREE.Color(0x6fd0ff); o.material.emissiveIntensity = 0.25; o.castShadow = false; } });
   return { root, body, inner, parts: { legs: [] }, height: MONSTERS[kind].h, biped: false, monster: kind };
 }
+// ---------- [battle] animais de verdade (Quaternius, CC0, com animações): cavalo, vaca, alpaca, cachorro, gato, raposa, lobo ----------
+export const QA_SIZE = { horse: 2.3, cow: 1.75, alpaca: 2.0, dog: 0.72, cat: 0.38, fox: 0.62, wolf: 1.0 }; // altura até o topo da cabeça (m)
+const QA_TPL = {};
+export const hasQA = k => !!ASSETS.gltf['qa_' + k];
+export function buildQAnimal(k) {
+  const g = ASSETS.gltf['qa_' + k];
+  const root = new THREE.Group(), body = new THREE.Group(), inner = SkeletonUtils.clone(g.scene); root.add(body); body.add(inner);
+  let T = QA_TPL[k];
+  if (!T) {
+    const b = new THREE.Box3().setFromObject(g.scene), size = b.getSize(new THREE.Vector3());
+    T = QA_TPL[k] = { s: QA_SIZE[k] / size.y, minY: b.min.y, cx: (b.min.x + b.max.x) / 2, cz: (b.min.z + b.max.z) / 2, long: size.x > size.z ? 'x' : 'z' };
+  }
+  inner.scale.setScalar(T.s); inner.position.set(-T.cx * T.s, -T.minY * T.s, -T.cz * T.s);
+  inner.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  const mixer = new THREE.AnimationMixer(inner), actions = {};
+  const pick = re => g.animations.find(a => re.test(a.name.split('|').pop()));
+  for (const [n, re] of [['idle', /^Idle$/], ['walk', /^Walk$/], ['run', /^(Gallop|Run)$/], ['death', /^Death$/], ['attack', /^(Attack|Attack_Headbutt|Bite_Front|Headbutt)$/], ['eat', /^(Eating|Idle_Eating)$/], ['hit', /^(Idle_HitReact_Left|HitRecieve)$/]]) {
+    const c = pick(re); if (c) actions[n] = mixer.clipAction(c);
+  }
+  if (actions.death) { actions.death.setLoop(THREE.LoopOnce, 1); actions.death.clampWhenFinished = true; }
+  return { root, body, inner, parts: { legs: [] }, height: QA_SIZE[k], biped: false, qa: k, mixer, actions, current: null };
+}
+export function animateQA(m, speed, run, attacking, dead, grazing, dt) {
+  let want = dead ? 'death' : attacking ? 'attack' : speed < 0.12 ? (grazing && m.actions.eat ? 'eat' : 'idle') : speed > run * 0.6 ? 'run' : 'walk';
+  if (!m.actions[want]) want = want === 'run' ? 'walk' : 'idle';
+  const to = m.actions[want];
+  if (to && m.current !== want) { const from = m.actions[m.current]; to.reset().setEffectiveWeight(1).fadeIn(0.25).play(); from?.fadeOut(0.25); m.current = want; }
+  if (to) to.timeScale = want === 'walk' ? Math.max(0.5, Math.min(1.8, speed / 1.3)) : want === 'run' ? Math.max(0.7, Math.min(1.6, speed / (run * 0.85))) : 1;
+  m.mixer.update(dt);
+}
 export const MONSTER_YAW = { esqueleto: Math.PI / 2 }; // o modelo do esqueleto vem virado de lado
 // balanço ao andar, bote no ataque, flutuação do fantasma
 export function animateMonster(m, phase, move, attacking, t) {

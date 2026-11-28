@@ -844,7 +844,26 @@ function noise2(x, z) { // ruído suave e determinístico (soma de ondas)
   return (Math.sin(x * 0.0071 + 1.3) * Math.cos(z * 0.0063 - 0.7) * 0.5 + Math.sin(x * 0.019 + z * 0.013 + 2.1) * 0.25
     + Math.sin(x * 0.043 - z * 0.037 + 0.4) * 0.15 + Math.cos(x * 0.091 + z * 0.083) * 0.1) * 0.5 + 0.5;
 }
-export function terrainH(x, z) {
+// ---------- [battle] VILA DA SERRA e estrada de terra subindo a montanha ----------
+export const VILA = { x: 260, z: -HALF - 300, r: 75, h: 68 };
+export const SERRA_ROAD = [[216, -HALF - 6], [216, -HALF - 60], [330, -HALF - 110], [170, -HALF - 160], [300, -HALF - 205], [260, -HALF - 238]];
+const _road = (() => { // segmentos com distância acumulada (para a altura subir aos poucos)
+  const seg = []; let L = 0;
+  for (let i = 0; i < SERRA_ROAD.length - 1; i++) { const [ax, az] = SERRA_ROAD[i], [bx, bz] = SERRA_ROAD[i + 1], len = Math.hypot(bx - ax, bz - az); seg.push({ ax, az, bx, bz, len, s0: L }); L += len; }
+  return { seg, L };
+})();
+// distância até a estrada e altura da estrada naquele ponto
+export function serraRoad(x, z) {
+  let best = 1e9, s = 0;
+  for (const g of _road.seg) {
+    const dx = g.bx - g.ax, dz = g.bz - g.az, t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (z - g.az) * dz) / (g.len * g.len)));
+    const d = Math.hypot(x - (g.ax + dx * t), z - (g.az + dz * t)); if (d < best) { best = d; s = g.s0 + t * g.len; }
+  }
+  const k = s / _road.L; return { d: best, h: VILA.h * (k * 0.85 + 0.15 * k * k), s, k };
+}
+export const SERRA_L = _road.L;
+// altura "de verdade" (fórmula). O chão onde se anda é a malha desenhada (terrainH), feita a partir desta.
+function terrainH0(x, z) {
   const ax = Math.abs(x);
   if (G.interior || ax > 3000 || Math.abs(z) > 3000) return 0; // dentro de casa/loja (montada em x = 8000) o chão é plano
   if (ax <= HALF + 12 && z >= -HALF - 12 && z <= HALF + 17) return 0; // cidade e calçada da orla
@@ -859,17 +878,39 @@ export function terrainH(x, z) {
   const ridge = 1 - Math.abs(Math.sin(x * 0.0105 + Math.sin(z * 0.007) * 1.8) * Math.cos(z * 0.0083 + 0.6));
   const big = 45 + 255 * sstep(30, 420, en) * (0.45 + 0.55 * ridge) * (0.7 + 0.3 * noise2(x * 0.5 + 900, z * 0.5));
   const seaFade = 1 - sstep(HALF - 120, HALF + 15, z); // morros laterais baixam perto do mar
-  return (ramp * big * (0.45 + 0.55 * n) + ramp * n * 12) * seaFade - 0.08;
+  let h = (ramp * big * (0.45 + 0.55 * n) + ramp * n * 12) * seaFade - 0.08;
+  if (z < -HALF + 40 && z > -HALF - 420 && x > 40 && x < 520) { // [battle] vila (platô) e estrada da serra
+    const dv = Math.hypot(x - VILA.x, z - VILA.z);
+    if (dv < VILA.r + 70) h = h + (VILA.h - h) * (1 - sstep(VILA.r, VILA.r + 70, dv));
+    const R = serraRoad(x, z);
+    if (R.d < 45) h = h + (R.h - h) * (1 - sstep(7, 45, R.d));
+  }
+  return h;
+}
+// [battle] o chão segue EXATAMENTE a malha do terreno (antes a fórmula e a malha de 20 m divergiam até vários metros:
+// o jogador e os carros entravam "dentro" da montanha ou flutuavam). Na cidade continua 0.
+let TG = null; // { S, SEG, step, h: Float32Array }
+export function terrainH(x, z) {
+  const ax = Math.abs(x);
+  if (G.interior || ax > 3000 || Math.abs(z) > 3000) return 0;
+  if (ax <= HALF + 12 && z >= -HALF - 12 && z <= HALF + 17) return 0;
+  if (!TG) return terrainH0(x, z);
+  const u = (x + TG.S / 2) / TG.step, v = (z + TG.S / 2) / TG.step;
+  if (u < 0 || v < 0 || u >= TG.SEG || v >= TG.SEG) return terrainH0(x, z);
+  const ix = Math.floor(u), iz = Math.floor(v), fu = u - ix, fv = v - iz, N1 = TG.SEG + 1, H = TG.h;
+  const a = H[iz * N1 + ix], b = H[(iz + 1) * N1 + ix], c = H[(iz + 1) * N1 + ix + 1], d = H[iz * N1 + ix + 1];
+  // mesma divisão em triângulos da PlaneGeometry: (a, b, d) e (b, c, d)
+  return fu + fv <= 1 ? a + (d - a) * fu + (b - a) * fv : c + (b - c) * (1 - fu) + (d - c) * (1 - fv);
 }
 function buildTerrain(scene, W) {
   const S = 3400, SEG = 170, geo = new THREE.PlaneGeometry(S, S, SEG, SEG); geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
   const GRASS = new THREE.Color(0x6c9443), FOREST = new THREE.Color(0x355a26), ROCK = new THREE.Color(0x77756f), SNOW = new THREE.Color(0xe8e6e0), SAND = new THREE.Color(0xe6d3a8), WET = new THREE.Color(0x9c8a66), DRY = new THREE.Color(0xa29a55), DIRT = new THREE.Color(0x7d6a4a);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), h = terrainH(x, z);
+    const x = p.getX(i), z = p.getZ(i), h = terrainH0(x, z);
     // dentro da cidade o terreno fica 40 cm abaixo do asfalto (antes ficava na mesma altura e a grama piscava por cima da rua)
     p.setY(i, h === 0 && Math.abs(x) <= HALF + 12 && z >= -HALF - 12 && z <= HALF + 17 ? -0.4 : h);
-    const sl = Math.min(1, (Math.abs(terrainH(x + 8, z) - h) + Math.abs(terrainH(x, z + 8) - h)) / 9);
+    const sl = Math.min(1, (Math.abs(terrainH0(x + 8, z) - h) + Math.abs(terrainH0(x, z + 8) - h)) / 9);
     if (z > HALF + 12 && h < 2.5) c.copy(h < WATER_Y - 0.2 ? WET : SAND);
     else {
       // manchas: grama seca, terra batida e tons diferentes em várias escalas
@@ -881,6 +922,7 @@ function buildTerrain(scene, W) {
     col.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+  { const hh = new Float32Array(p.count); for (let i = 0; i < p.count; i++) hh[i] = p.getY(i); TG = { S, SEG, step: S / SEG, h: hh }; } // [battle] chão = malha
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * S / 7, uv.getY(i) * S / 7);
   // cor vem dos vértices (grama, floresta, rocha, neve, areia); textura só dá o relevo fino
   const nrm = ASSETS.tex.grama_normal?.clone(); if (nrm) { nrm.wrapS = nrm.wrapT = THREE.RepeatWrapping; nrm.repeat.set(1, 1); nrm.needsUpdate = true; }
@@ -925,6 +967,7 @@ function scatterRocks(scene, W) {
     const x = rand(-1550, 1550), z = rand(-1550, HALF + 60), h = terrainH(x, z);
     if (Math.abs(x) < HALF + 60 && z > -HALF - 60) continue; // fora da cidade
     if (h < 6 || h > 190) continue;
+    if (serraRoad(x, z).d < 22 || Math.hypot(x - VILA.x, z - VILA.z) < VILA.r + 30) continue; // [battle] estrada e vila livres
     if (spots.some(p => Math.hypot(p.x - x, p.z - z) < 60)) continue;
     const tall = rand(14, 42), s = tall / size.y;
     spots.push({ x, z, y: h - tall * 0.35, s, r: rand(0, 6.28), wide: rand(1.5, 2.4) });
@@ -958,6 +1001,7 @@ function buildForest(scene, W, leafMat) {
     const x = clamp(Math.cos(ang) * rr * 1.15, -1650, 1650), z = clamp(Math.sin(ang) * rr * 1.15, -1650, HALF + 70), h = terrainH(x, z);
     if (Math.abs(x) < HALF + 30 && z > -HALF - 30 && z < HALF + 20) continue;
     if (h > 170 || h < 0.6) continue;
+    if (z < -HALF && (serraRoad(x, z).d < 10 || Math.hypot(x - VILA.x, z - VILA.z) < VILA.r + 6)) continue; // [battle] estrada e vila livres
     if (z > HALF + 10) { if (Math.random() < 0.6) kinds.palmeira.push({ x, z, y: h }); continue; }
     if (noise2(x * 1.7 + 50, z * 1.7) < 0.36) continue; // clareiras
     kinds[Math.random() < 0.65 ? 'pequena' : 'grande'].push({ x, z, y: h });

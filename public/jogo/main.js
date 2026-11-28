@@ -14,7 +14,9 @@ import './live.js';
 import './melhorias/battle1.js';
 import './melhorias/index.js';
 import './melhorias/dano.js';    // [battle] amassado, vidro, pneu furado
-import './melhorias/oficina.js'; // [battle] oficina: conserto, pintura e tuning // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
+import './melhorias/oficina.js'; // [battle] oficina: conserto, pintura e tuning
+import './melhorias/serra.js';
+import './melhorias/poderes.js'; // [battle] Trovão: voo, raio dos olhos, teia (tecla U)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
 import { initOnline, updateOnline } from './mp.js';
 import { pollGamepad } from './gamepad.js';
 import { updateInteriors } from './interiors.js';

@@ -1,6 +1,7 @@
 // Pessoas e bichos: modelos em blocos, animação, inteligência (pedestres, gangue, polícia, zumbis, onças, jacarés, dinossauro, chefão).
 import { G, THREE, rand, randInt, pick, clamp, angleDiff, makeLabel, sfx, spawnParticle, short } from './engine.js';
 import { collideCircle, randomSidewalkPoint, rayBlock, terrainH } from './world.js';
+import { buildQAnimal, hasQA, animateQA } from './models.js';
 import { shoot } from './weapons.js';
 import { hasHumanModel, buildGltfHuman, animateGltfHuman, setHeldWeapon, aimGltfHuman, buildMonster, animateMonster, hasMonster } from './models.js';
 
@@ -102,6 +103,14 @@ export const KINDS = {
   zumbi3d:   { hp: 110, speed: 2, run: 4.6, radius: 0.55, hostile: true, melee: 18, reach: 1.9, reward: 90, monster: true, model: 'zumbi' },
   alien:     { hp: 150, speed: 3.5, run: 8.5, radius: 0.7, hostile: true, melee: 22, reach: 2.3, reward: 150, monster: true },
   mortovivo: { hp: 650, speed: 2.2, run: 5, radius: 1.3, hostile: true, melee: 38, reach: 3.2, reward: 700, monster: true, carSmash: true },
+  // [battle] animais de verdade (melhorias/serra.js cria nos pastos, na vila, no mato e alguns na cidade)
+  cavalo:   { hp: 120, speed: 1.3, run: 9, radius: 0.9, hostile: false, animal: true, qa: 'horse', timid: 9 },
+  vaca:     { hp: 160, speed: 0.8, run: 4.5, radius: 1.0, hostile: false, animal: true, qa: 'cow', timid: 0 },
+  alpaca:   { hp: 80, speed: 1, run: 6, radius: 0.7, hostile: false, animal: true, qa: 'alpaca', timid: 6 },
+  cachorro: { hp: 40, speed: 1.6, run: 7, radius: 0.4, hostile: false, animal: true, qa: 'dog', timid: 0 },
+  gato:     { hp: 18, speed: 1.1, run: 6.5, radius: 0.25, hostile: false, animal: true, qa: 'cat', timid: 5 },
+  raposa:   { hp: 35, speed: 1.4, run: 8, radius: 0.4, hostile: false, animal: true, qa: 'fox', timid: 14 },
+  lobo:     { hp: 75, speed: 1.8, run: 8.6, radius: 0.55, hostile: true, animal: true, qa: 'wolf', melee: 12, reach: 1.9, reward: 60 },
   chefao:  { hp: 4500, speed: 3, run: 6.5, radius: 3.2, hostile: true, melee: 55, reach: 8, reward: 3000, scale: 2.8, carSmash: true, boss: true },
 };
 
@@ -111,7 +120,9 @@ export class Actor {
     const K = KINDS[kind];
     Object.assign(this, { kind, K, hp: K.hp * (opts.hpMul || 1), maxHp: K.hp * (opts.hpMul || 1), radius: K.radius * (K.scale || 1), dead: false, deadT: 0, yaw: rand(0, 6.28), phase: rand(0, 6), fireCd: rand(0.5, 1.5), meleeCd: 0, state: 'idle', target: null, owner: opts.owner || null, bubbleT: 0 });
     this.pos = new THREE.Vector3(x, 0, z); this.vel = new THREE.Vector3();
-    if (K.monster && hasMonster(K.model || kind)) this.model = buildMonster(K.model || kind);
+    if (K.qa && hasQA(K.qa)) this.model = buildQAnimal(K.qa);
+    else if (K.qa) this.model = buildAnimal('onca');
+    else if (K.monster && hasMonster(K.model || kind)) this.model = buildMonster(K.model || kind);
     else if (K.monster) this.model = buildAnimal('onca');
     else if (['onca', 'jacare', 'dino', 'chefao'].includes(kind)) this.model = buildAnimal(kind);
     else this.model = buildHuman(kind === 'policia' ? { shirt: 0x1d3f8f, pants: 0x101830, hat: 0x101830, tint: 0x6f8fff } : kind === 'gangue' ? { shirt: pick([0xb3141a, 0x1a1a1a]), pants: 0x2b2b2b, hat: 0xb3141a, tint: pick([0xff6b6b, 0x555555]) } : kind === 'zumbi' ? { skin: 0x7fa36a, shirt: pick([0x4a4a3a, 0x5a3a3a]), pants: 0x2a2a3a, hair: 0x223322, tint: 0x9fd08a } : { shirt: new THREE.Color().setHSL(Math.random(), 0.55, 0.5).getHex(), pants: pick([0x22303f, 0x3a2f25, 0x555555, 0x1b2a4a]), tint: pick([0xffffff, 0xffe0c0, 0xd0e0ff, 0xe8ffd8, 0xffd0e0, 0xfff2b0, 0xd8d8d8, 0xc0f0ff]), variant: kind === 'civil' ? pick(['garota', 'garota', 'michelle', 'soldier', 'soldier']) : 'soldier' });
@@ -147,7 +158,7 @@ export class Actor {
     if (this.dead) return;
     this.hp -= amount;
     spawnParticle({ pos: this.pos.clone().setY(this.model.height * 0.6 * (this.K.scale || 1)), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: this.model.biped ? 0xb3141a : 0x8a1010, size: 0.15, life: 0.4, gravity: 12 });
-    if (this.kind === 'civil') { this.state = 'flee'; this.fleeFrom = source?.pos?.clone() || G.player.pos.clone(); }
+    if (this.kind === 'civil' || (this.K.animal && !this.K.hostile)) { this.state = 'flee'; this.fleeFrom = source?.pos?.clone() || G.player.pos.clone(); }
     if (source === G.player && this.kind === 'policia') G.addWanted(0.25);
     if (this.hp <= 0) this.die(source);
   }
@@ -169,6 +180,7 @@ export class Actor {
   update(dt) {
     const m = this.model, P = G.player;
     if (this.bubbleT > 0 && (this.bubbleT -= dt) <= 0 && this.bubble) { m.root.remove(this.bubble); this.bubble = null; }
+    if (this.dead && m.qa) { this.deadT += dt; animateQA(m, 0, 1, false, true, false, dt); if (this.deadT > 18) m.root.position.y -= dt * 0.5; return; }
     if (this.dead) {
       this.deadT += dt;
       m.body.rotation.x = Math.max(m.body.rotation.x - dt * 5, -Math.PI / 2); m.body.position.y = Math.min(m.body.position.y + dt * 2, 0.35 * (this.K.scale || 1));
@@ -232,11 +244,26 @@ export class Actor {
         this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 5); speed = this.K.run;
         if (Math.hypot(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z) > 60) this.state = 'idle';
       } else {
-        if (!this.goal || Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < 2) this.goal = randomSidewalkPoint(this.pos, 40);
+        if (!this.goal || Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < 2) this.goal = this.home ? { x: this.home.x + rand(-this.home.r, this.home.r), z: this.home.z + rand(-this.home.r, this.home.r) } : randomSidewalkPoint(this.pos, 40);
         const a = Math.atan2(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
         this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 3); speed = this.K.speed * (this.pace || 1) * (G.raining && this.kind === 'civil' ? 1.35 : 1); // na chuva anda mais rápido
         // de vez em quando para (olhar o celular, olhar a vitrine)
         if (this.kind === 'civil' && (this.nextStop -= dt) <= 0) { this.state = 'pause'; this.stopT = rand(2, 7); }
+      }
+    } else if (this.K.animal) { // [battle] bicho: pasta perto de casa, para para comer, foge de tiro e de quem chega correndo
+      const P0 = P.inCar ? P.inCar.pos : P.pos, dp = Math.hypot(P0.x - this.pos.x, P0.z - this.pos.z);
+      if (this.K.timid && this.state !== 'flee' && dp < this.K.timid && (P.inCar ? Math.abs(P.inCar.speed) > 4 : (G.keys.ShiftLeft || G.keys.ShiftRight || G.mouse.down))) { this.state = 'flee'; this.fleeFrom = P0.clone(); }
+      if (this.state === 'flee' && this.fleeFrom) {
+        const a = Math.atan2(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z);
+        this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 4); speed = this.K.run;
+        if (Math.hypot(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z) > 45) { this.state = 'idle'; this.goal = null; }
+      } else if (this.state === 'graze') { speed = 0; if ((this.stopT -= dt) <= 0) { this.state = 'idle'; this.goal = null; } }
+      else {
+        const H = this.home || { x: this.pos.x, z: this.pos.z, r: 20 };
+        if (!this.goal || Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < 1.2) this.goal = { x: H.x + rand(-H.r, H.r), z: H.z + rand(-H.r, H.r) };
+        const a = Math.atan2(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
+        this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 2.5); speed = this.K.speed * (this.pace ||= rand(0.8, 1.2));
+        if (Math.random() < dt * 0.12) { this.state = 'graze'; this.stopT = rand(3, 10); }
       }
     } else { speed = 0; }
     // [fluidez2] ninguém sai do zero para a corrida (nem para de uma vez): acelera e freia como gente
@@ -245,7 +272,7 @@ export class Actor {
     speed = this.vs;
     // movimento + colisão
     this.pos.x += Math.sin(this.yaw) * speed * dt; this.pos.z += Math.cos(this.yaw) * speed * dt;
-    const hit = this.kind === 'fantasma' ? null : collideCircle(this.pos, this.radius);
+    const hit = this.kind === 'fantasma' ? null : collideCircle(this.pos, this.radius, 0, true); // [battle] sem barreira invisível (vila e bichos fora da cidade)
     if (hit && this.kind === 'civil' && this.state !== 'flee') this.goal = null;
     this.phase += dt * (Math.abs(speed) * 1.6 + 0.0001);
     this.attacking = Math.max(0, (this.attacking || 0) - dt);
@@ -262,7 +289,8 @@ export class Actor {
     if (m.biped) {
       animateHuman(m, this.phase, Math.min(1, Math.abs(speed) / 3), aiming, this.kind === 'zumbi');
       if (m.gltf && aiming && this.K.ranged) { const tg = P.inCar ? P.inCar.pos : P.pos; _aim.set(tg.x - this.pos.x, (P.inCar ? 1 : 1.3) - 1.5, tg.z - this.pos.z).normalize(); aimGltfHuman(m, _aim, this.weapon); }
-    } else if (m.monster) animateMonster(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0, G.t);
+    } else if (m.qa) animateQA(m, Math.abs(speed), this.K.run, this.attacking > 0, false, this.state === 'graze', dt);
+    else if (m.monster) animateMonster(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0, G.t);
     else animateAnimal(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0);
   }
   remove() { G.scene.remove(this.model.root); }
