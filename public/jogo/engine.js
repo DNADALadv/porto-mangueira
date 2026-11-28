@@ -8,25 +8,33 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { N8AOPass } from './lib/N8AO.js'; // oclusão de ambiente rápida (github.com/N8python/n8ao, CC0)
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 // "color grading" de cinema: sombras frias, luzes quentes, curva S de contraste, cor mais viva e vinheta
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, warm: { value: 1 }, vig: { value: 0.32 }, night: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, warm: { value: 1 }, vig: { value: 0.32 }, night: { value: 0 }, lift: { value: 0 }, contraste: { value: 1 }, saturacao: { value: 1 }, nitidez: { value: 0.3 }, texel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float warm, vig, night; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float warm, vig, night, lift, contraste, saturacao, nitidez; uniform vec2 texel; varying vec2 vUv;
   void main(){
     vec3 c = texture2D(tDiffuse, vUv).rgb;
+    // [grafico] nitidez (unsharp mask leve): devolve detalhe às texturas, mais forte quando a resolução cai
+    vec3 viz = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+    c = max(c + (c - viz * 0.25) * nitidez, 0.0);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     // sombras puxando para azul, luzes para dourado (split toning)
     vec3 shadowTint = mix(vec3(0.93, 0.98, 1.07), vec3(0.9, 0.95, 1.12), night);
     vec3 hiTint = mix(vec3(1.06, 1.01, 0.92), vec3(1.0), night);
     c *= mix(shadowTint, hiTint * warm + (1.0 - warm), smoothstep(0.15, 0.75, l));
     // curva S suave
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
+    // [noite] à noite a curva S quase some (ela esmagava os tons escuros) e as sombras sobem um pouco, puxando para azul-luar
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.35 * (1.0 - 0.85 * lift));
+    c += vec3(0.010, 0.014, 0.026) * lift * (1.0 - smoothstep(0.0, 0.35, l));
     // vibrance: realça cores pouco saturadas
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = mx - mn;
     c = mix(vec3(l), c, 1.0 + 0.28 * (1.0 - sat));
+    // [grafico] contraste e saturação das configurações (antes era um filtro CSS no canvas: uma passada extra na placa de vídeo)
+    c = (c - 0.5) * contraste + 0.5; c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturacao);
     // vinheta
     vec2 d = vUv - 0.5; c *= 1.0 - vig * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
@@ -82,6 +90,16 @@ export function initEngine(container) {
   su.turbidity.value = 2.2; su.rayleigh.value = 1.2; su.mieCoefficient.value = 0.0012; su.mieDirectionalG.value = 0.72; // menos clarão branco olhando para o sol
   if (su.cloudCoverage) { su.cloudCoverage.value = 0.45; su.cloudDensity.value = 0.55; su.cloudScale.value = 0.00025; }
   scene.add(sky);
+  // [noite] céu noturno azul-marinho (mais claro no horizonte, pelo brilho da cidade) com estrelas, em vez de preto total
+  sky.material.uniforms.nightSky = { value: new THREE.Color(0, 0, 0) }; sky.material.uniforms.stars = { value: 0 };
+  sky.material.fragmentShader = sky.material.fragmentShader.replace('varying vec3 vWorldPosition;', 'varying vec3 vWorldPosition; uniform vec3 nightSky; uniform float stars;')
+    .replace('vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );', 'vec3 sundiscColor = min( ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 ), vec3( 24.0 ) );') // [sol] disco do sol: antes até ~60.000x o branco (o brilho estourava a tela inteira)
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', `vec3 nd = normalize(vWorldPosition - cameraPosition);
+      float hz = clamp(nd.y, 0.0, 1.0);
+      vec3 nsk = nightSky * mix(2.2, 0.55, sqrt(hz));
+      vec3 cell = floor(nd * 360.0);
+      float st = step(0.9982, fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453)) * smoothstep(0.08, 0.35, nd.y) * stars;
+      gl_FragColor = vec4( texColor + nsk + vec3(st * 0.9), 1.0 );`);
 
   const hemi = new THREE.HemisphereLight(0xb8d8ff, 0x4a3d2c, 0.35);
   scene.add(hemi);
@@ -99,7 +117,7 @@ export function initEngine(container) {
   G.fxLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xff8a30, 0, 40, 1.5); scene.add(l); return l; }); G.fxLightI = 0;
   Object.assign(G, { renderer, scene, camera, hemi, sun, moon, sky, pmrem, envScene, envSky });
   applyQuality();
-  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); G.composer?.setSize(innerWidth, innerHeight); });
+  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); G.composer?.setSize(innerWidth, innerHeight); ajustarNitidez(); });
   initInput(renderer.domElement);
 }
 
@@ -112,6 +130,7 @@ export function applyQuality() {
   r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
   G.sun.shadow.mapSize.set(P.shadowSize, P.shadowSize); G.sun.shadow.map?.dispose(); G.sun.shadow.map = null;
   G.composer?.dispose?.(); G.composer = null;
+  G.bloom = null; G.grade = null;
   if (P.post) {
     const w = innerWidth, h = innerHeight;
     const comp = new EffectComposer(r);
@@ -128,14 +147,18 @@ export function applyQuality() {
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 10 });
       ao.blendIntensity = 1; comp.addPass(ao); G.aoPass = ao;
     } else if (!P.n8ao) G.aoPass = null;
-    G.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.4, 0.97); comp.addPass(G.bloom);
+    if (!P.semBloom) { G.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.4, 0.97); comp.addPass(G.bloom); }
+    if (P.bloomMeio && G.bloom) { const ss = G.bloom.setSize.bind(G.bloom); G.bloom.setSize = (a, b) => ss(Math.max(1, a >> 1), Math.max(1, b >> 1)); } // [desempenho] brilho em meia resolução (fica igual: ele já é borrado)
     comp.addPass(new OutputPass());
     G.grade = new ShaderPass(GradeShader); comp.addPass(G.grade);
-    comp.addPass(new SMAAPass());
+    comp.addPass(P.fxaa ? new FXAAPass() : new SMAAPass()); // [desempenho] FXAA = 1 passada; SMAA = 3
     G.composer = comp;
   }
   // os materiais precisam recompilar quando as sombras ligam/desligam
   G.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
+  // [qualidade] filtro anisotrópico: 16x no ultra (chão e paredes nítidos mesmo vistos de lado), 8x nos outros
+  const aniso = P.anisoMax ? r.capabilities.getMaxAnisotropy() : 8;
+  G.scene.traverse(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ['map', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t?.isTexture && t.anisotropy !== aniso && !t.isCanvasTexture) { t.anisotropy = aniso; t.needsUpdate = true; } } });
   applyLook();
   G.world?.onQuality?.(P);
 }
@@ -146,17 +169,26 @@ export function dynamicResolution(rawDt) {
   dynAvg += (rawDt * 1000 - dynAvg) * 0.05; dynT += rawDt;
   if (dynT < 1.5) return; dynT = 0;
   let s = G.dynScale || 1;
-  if (dynAvg > 21 && s > 0.55) s = Math.max(0.55, s - 0.1);       // abaixo de ~48 FPS: reduz
-  else if (dynAvg < 14.5 && s < 1) s = Math.min(1, s + 0.05);      // sobrando folga: volta a subir
+  // [grafico] antes caía até 55% abaixo de 48 FPS (imagem borrada no Intel Iris); agora só abaixo de 30 FPS e no mínimo 80%
+  if (dynAvg > 34 && s > 0.8) s = Math.max(0.8, s - 0.05);         // abaixo de ~30 FPS: reduz um pouco
+  else if (dynAvg < 26 && s < 1) s = Math.min(1, s + 0.05);        // acima de ~38 FPS: volta a subir
   if (s !== G.dynScale) {
     G.dynScale = s; const pr = (G.basePixel || 1) * s;
-    G.renderer.setPixelRatio(pr); G.composer?.setPixelRatio?.(pr); G.composer?.setSize?.(innerWidth, innerHeight);
+    G.renderer.setPixelRatio(pr); G.composer?.setPixelRatio?.(pr); G.composer?.setSize?.(innerWidth, innerHeight); ajustarNitidez();
   }
+}
+// [grafico] nitidez acompanha a resolução real do desenho
+export function ajustarNitidez() {
+  if (!G.grade || !G.renderer) return; const pr = G.renderer.getPixelRatio();
+  G.grade.uniforms.texel.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr));
+  G.grade.uniforms.nitidez.value = (G.settings?.nitidez ?? 0.3) + (preset().nitidezExtra || 0) + (1 - (G.dynScale || 1)) * 1.2;
 }
 // contraste e cores pelo próprio navegador (leve e vale também para a captura da live)
 export function applyLook() {
   const S = G.settings; if (!G.renderer) return;
-  G.renderer.domElement.style.filter = `contrast(${S.contraste}) saturate(${S.saturacao})`;
+  // [grafico] com pós-processamento, contraste/saturação vão no shader de cor (de graça); sem ele, filtro CSS
+  if (G.grade) { G.renderer.domElement.style.filter = ''; G.grade.uniforms.contraste.value = S.contraste ?? 1; G.grade.uniforms.saturacao.value = S.saturacao ?? 1; ajustarNitidez(); }
+  else G.renderer.domElement.style.filter = `contrast(${S.contraste}) saturate(${S.saturacao})`;
   // a neblina esconde o que está longe; o que passar disso nem é desenhado
   if (G.camera) { G.camera.far = Math.min(3600, 2400 * (G.settings?.distancia || 1)); G.camera.updateProjectionMatrix(); }
   applyVolumes();
@@ -166,10 +198,11 @@ export function render() {
 }
 
 // ---------- dia e noite ----------
-const sunDir = new THREE.Vector3();
+const sunDir = new THREE.Vector3(), _camDir = new THREE.Vector3();
 const dusk0 = h => clamp(1 - Math.abs(h) * 4, 0, 1);
 let envT = 0, lastEnvSun = -9;
 const FOG_DAY = new THREE.Color(0xb4cbe0), FOG_RAIN = new THREE.Color(0x8a949e), FOG_DUSK = new THREE.Color(0xe0a27a), FOG_NIGHT = new THREE.Color(0x0a0f1c);
+const FOG_CITY = new THREE.Color(0x222c44), _moonSky = new THREE.Color(0.5, 0.62, 1.0), _cityGlow = new THREE.Color(0.42, 0.3, 0.2); // [noite] névoa com brilho da cidade
 export function updateSky(dt) {
   const S = G.settings || {};
   const FIXED = { manha: 0.07, meiodia: 0.25, tarde: 0.46, noite: 0.75 };
@@ -188,16 +221,30 @@ export function updateSky(dt) {
   if (su.time) su.time.value = G.t;
   const rain = G.raining ? 0.35 : 1;
   G.sun.intensity = day * 4.6 * rain; G.sun.color.setHSL(0.09, 0.7, 0.5 + 0.45 * clamp(h * 2, 0, 1));
-  G.hemi.intensity = G.interior ? 0.06 : 0.12 + day * 0.5; // dentro de casa a luz do céu quase não entra
+  // [noite] claridade da noite: clara (padrão), média ou escura (original)
+  const NK = { clara: 1, media: 0.55, original: 0 }[S.noite || 'clara'] ?? 1, nk = G.night * NK;
+  G.nightLift = nk;
+  // de noite o sol vira LUA: luz azulada que projeta sombras (não custa nada a mais, a sombra já existia)
+  if (nk > 0 && G.sun.intensity < nk * 1.3 * rain) { G.sun.intensity = nk * 1.3 * rain; G.sun.color.setRGB(0.62, 0.72, 1.0); }
+  G.hemi.intensity = G.interior ? 0.06 : 0.12 + day * 0.5 + nk * 0.55; // dentro de casa a luz do céu quase não entra
   // céu azul de dia, laranja no fim da tarde; o chão rebate luz quente
   G.hemi.color.setRGB(0.62 + dusk0(h) * 0.35, 0.76 + dusk0(h) * 0.05, 1.0 - dusk0(h) * 0.35); G.hemi.groundColor.setRGB(0.36, 0.3, 0.22);
-  G.moon.intensity = G.night * 0.35;
-  G.renderer.toneMappingExposure = (0.36 + G.night * 0.3) * (S.brilho || 1);
+  if (nk > 0) { G.hemi.color.lerp(_moonSky, nk); G.hemi.groundColor.lerp(_cityGlow, nk); } // céu de luar e chão com reflexo laranja da iluminação pública
+  G.moon.intensity = G.night * (0.35 + 0.4 * NK);
+  G.sky.material.uniforms.nightSky?.value.setRGB(0.012, 0.022, 0.06).multiplyScalar(nk);
+  if (G.sky.material.uniforms.stars) G.sky.material.uniforms.stars.value = nk * (G.raining ? 0.1 : 1);
+  G.renderer.toneMappingExposure = (0.36 + G.night * (0.3 + 0.22 * NK)) * (S.brilho || 1);
   const dusk = clamp(1 - Math.abs(h) * 5, 0, 1);
-  G.scene.fog.color.copy(FOG_NIGHT).lerp(G.raining ? FOG_RAIN : FOG_DAY, day).lerp(FOG_DUSK, dusk * 0.5 * rain);
+  G.scene.fog.color.copy(FOG_NIGHT).lerp(FOG_CITY, NK).lerp(G.raining ? FOG_RAIN : FOG_DAY, day).lerp(FOG_DUSK, dusk * 0.5 * rain);
   G.scene.fog.density = (G.raining ? 0.0032 : G.interior ? 0 : 0.00085 + (G.camera ? Math.min(0.0006, Math.max(0, 40 - G.camera.position.y) * 0.000015) : 0)) / (S.distancia || 1); // névoa mais leve: as montanhas aparecem
+  // [sol] adaptação do olho: olhando para o sol, a exposição e o brilho (bloom) diminuem um pouco
+  let deFrente = 0;
+  if (G.camera && day > 0 && !G.interior) { G.camera.getWorldDirection(_camDir); deFrente = Math.pow(Math.max(0, _camDir.dot(sunDir)), 6) * day * (G.raining ? 0.3 : 1); }
+  G.solDeFrente = (G.solDeFrente || 0) + (deFrente - (G.solDeFrente || 0)) * Math.min(1, dt * 2.5);
+  G.renderer.toneMappingExposure *= 1 - 0.28 * G.solDeFrente;
+  if (G.bloom) { G.bloom._base ??= G.bloom.strength; G.bloom.strength = G.bloom._base * (1 - 0.55 * G.solDeFrente); }
   if (G.bloom) G.bloom.threshold = G.interior ? 1.5 : 3.2 - 2.3 * G.night; // de dia só o que for MUITO forte brilha (senão o céu perto do sol estoura a tela)
-  if (G.grade) { G.grade.uniforms.night.value = G.night; G.grade.uniforms.warm.value = G.interior ? 0.4 : 1; }
+  if (G.grade) { G.grade.uniforms.night.value = G.night; if (G.grade.uniforms.lift) G.grade.uniforms.lift.value = nk; G.grade.uniforms.warm.value = G.interior ? 0.4 : 1; }
   // a sombra acompanha o jogador
   const p = G.player?.inCar ? G.player.inCar.pos : G.player?.pos || { x: 0, z: 0 };
   const sy = Math.max(0.25, Math.abs(sunDir.y));
@@ -213,7 +260,7 @@ export function updateSky(dt) {
     const rt = G.pmrem.fromScene(G.envScene, 0, 0.1, 2000);
     G.envRT?.dispose(); G.envRT = rt; G.scene.environment = rt.texture;
   }
-  G.scene.environmentIntensity = G.interior ? 0.015 : 0.06 + day * 0.2; // o céu físico é muito forte; pouca luz de ambiente já dá reflexo real
+  G.scene.environmentIntensity = G.interior ? 0.015 : 0.06 + day * 0.2 + nk * 0.25; // o céu físico é muito forte; pouca luz de ambiente já dá reflexo real
   G.world?.setNight?.(G.night, sunDir);
 }
 
@@ -278,6 +325,7 @@ function noiseBuffer(sec) {
 // ---------- gravador de sons (diagnóstico): anota cada som e quem chamou, e manda ao servidor ----------
 const SLOG = [];
 function slog(kind, name, vol, pos) {
+  if (!G.debugSom) return; // [melhorias] diagnóstico de som desligado (mandava dados ao servidor a cada 2 s); G.debugSom = true para ligar
   if (vol !== undefined && vol < 0.01) return;
   const st = (new Error().stack || '').split('\n').slice(3, 7).map(l => l.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\/jogo\//, '').replace(/\?.*?:/, ':')).filter(l => !/slog|noise \(|tone \(|playSample \(/.test(l)).slice(0, 3).join(' < ');
   const d = pos && G.camera ? Math.round(Math.hypot(pos.x - G.camera.position.x, pos.z - G.camera.position.z)) : null;
@@ -422,7 +470,10 @@ export function engineSound(on, speed = 0) {
 }
 
 // ---------- rótulo com texto (nome de quem mandou presente) ----------
+const LABELS = new Map(); // [melhorias] mesmo texto = mesma textura (antes cada balão de fala criava uma nova)
 export function makeLabel(text, color = '#ffffff', bg = 'rgba(0,0,0,.6)', scale = 1) {
+  const key = text + '|' + color + '|' + bg, hit = LABELS.get(key);
+  if (hit) { const s = new THREE.Sprite(hit.mat); s.scale.set(hit.w / 72 * 0.9 * scale, 0.9 * scale, 1); s.renderOrder = 10; return s; }
   const c = document.createElement('canvas'), ctx = c.getContext('2d');
   ctx.font = 'bold 44px Segoe UI, Arial'; const w = Math.ceil(ctx.measureText(text).width) + 40;
   c.width = w; c.height = 72;
@@ -430,7 +481,10 @@ export function makeLabel(text, color = '#ffffff', bg = 'rgba(0,0,0,.6)', scale 
   ctx.beginPath(); ctx.roundRect(0, 0, w, 72, 30); ctx.fill();
   ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillText(text, w / 2, 38);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
+  if (LABELS.size > 400) LABELS.clear();
+  LABELS.set(key, { mat, w });
+  const s = new THREE.Sprite(mat);
   s.scale.set(w / 72 * 0.9 * scale, 0.9 * scale, 1); s.renderOrder = 10;
   return s;
 }
@@ -439,6 +493,7 @@ export function makeLabel(text, color = '#ffffff', bg = 'rgba(0,0,0,.6)', scale 
 const sphereGeo = new THREE.SphereGeometry(1, 8, 6);
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 export function spawnParticle({ pos, vel = new THREE.Vector3(), color = 0xffaa00, size = 0.4, life = 0.6, grow = 0, gravity = 0, fade = true, emissive = true, geo = 'sphere', drag = 0 }) {
+  if (G.fxParticle?.({ pos, vel, color, size, life, grow, gravity, fade, emissive, geo, drag })) return; // [melhorias] pool sem criar material novo (fim dos engasgos)
   if (G.effects.length > 450) return;
   const mat = emissive ? new THREE.MeshBasicMaterial({ color, transparent: true }) : new THREE.MeshLambertMaterial({ color, transparent: true });
   const m = new THREE.Mesh(geo === 'box' ? boxGeo : sphereGeo, mat);
@@ -459,9 +514,11 @@ export function updateEffects(dt) {
   }
 }
 export function explosionFx(pos, big = 1) {
-  for (let i = 0; i < 18 * big; i++) spawnParticle({ pos: pos.clone().add(new THREE.Vector3(rand(-1, 1), rand(0, 1.5), rand(-1, 1))), vel: new THREE.Vector3(rand(-8, 8), rand(3, 14), rand(-8, 8)).multiplyScalar(big), color: pick([0xffd24a, 0xff7a1a, 0xff3b1a]), size: rand(0.6, 1.4) * big, life: rand(0.4, 0.9), grow: 2, drag: 2 });
-  for (let i = 0; i < 10 * big; i++) spawnParticle({ pos: pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), rand(0.5, 2), rand(-1.5, 1.5))), vel: new THREE.Vector3(rand(-2, 2), rand(2, 6), rand(-2, 2)), color: pick([0x333333, 0x555555, 0x222222]), size: rand(1, 2) * big, life: rand(1.5, 2.6), grow: 2.5, emissive: false, drag: 1 });
-  for (let i = 0; i < 10 * big; i++) spawnParticle({ pos: pos.clone(), vel: new THREE.Vector3(rand(-14, 14), rand(6, 18), rand(-14, 14)), color: 0x2a2a2a, size: rand(0.15, 0.35), life: rand(1, 2), gravity: 30, emissive: false, geo: 'box', fade: false });
+  if (!G.fxExplosion?.(pos, big)) { // [melhorias] melhorias/fx.js desenha a explosão nova
+    for (let i = 0; i < 18 * big; i++) spawnParticle({ pos: pos.clone().add(new THREE.Vector3(rand(-1, 1), rand(0, 1.5), rand(-1, 1))), vel: new THREE.Vector3(rand(-8, 8), rand(3, 14), rand(-8, 8)).multiplyScalar(big), color: pick([0xffd24a, 0xff7a1a, 0xff3b1a]), size: rand(0.6, 1.4) * big, life: rand(0.4, 0.9), grow: 2, drag: 2 });
+    for (let i = 0; i < 10 * big; i++) spawnParticle({ pos: pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), rand(0.5, 2), rand(-1.5, 1.5))), vel: new THREE.Vector3(rand(-2, 2), rand(2, 6), rand(-2, 2)), color: pick([0x333333, 0x555555, 0x222222]), size: rand(1, 2) * big, life: rand(1.5, 2.6), grow: 2.5, emissive: false, drag: 1 });
+    for (let i = 0; i < 10 * big; i++) spawnParticle({ pos: pos.clone(), vel: new THREE.Vector3(rand(-14, 14), rand(6, 18), rand(-14, 14)), color: 0x2a2a2a, size: rand(0.15, 0.35), life: rand(1, 2), gravity: 30, emissive: false, geo: 'box', fade: false });
+  }
   // luzes fixas reaproveitadas (criar luz nova a cada explosão faz o jogo engasgar)
   const light = G.fxLights[G.fxLightI++ % G.fxLights.length];
   light.position.copy(pos).y += 2; light.intensity = 80 * big; light.distance = 45 * big;
@@ -491,6 +548,7 @@ export function sparks(pos, color = 0xffdd66, n = 6) {
 }
 const tracerMat = new THREE.LineBasicMaterial({ color: 0xfff2a8, transparent: true, opacity: 0.9 });
 export function tracer(a, b) {
+  if (G.fxTracer?.(a, b)) return; // [melhorias] rastros reaproveitados
   const g = new THREE.BufferGeometry().setFromPoints([a, b]);
   const l = new THREE.Line(g, tracerMat); G.scene.add(l);
   setTimeout(() => { G.scene.remove(l); g.dispose(); }, 60);

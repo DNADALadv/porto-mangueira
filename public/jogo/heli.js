@@ -167,7 +167,7 @@ export class Heli {
     if (this.pos.y < g2) { if (this.vy < -9) this.damage(-this.vy * 6); this.pos.y = g2; this.vy = Math.max(0, this.vy); }
     this.pos.y = Math.min(this.pos.y, 320);
     // batida em prédio (lateral)
-    const before = this.pos.clone(); const hit = collideCircle(this.pos, this.radius, this.pos.y + 0.5);
+    const before = this.pos.clone(); const hit = collideCircle(this.pos, this.radius, this.pos.y + 0.5, true); // [battle] sem limite invisível (mar, montanhas)
     if (hit) { const sp = this.vel.length(); if (sp > 12) { this.damage(sp * 3); sfx.crash?.(this.pos); G.shake = Math.max(G.shake, 0.6); } this.vel.multiplyScalar(-0.3); }
     void before;
     // limite do mapa (deixa passar um pouco para o mar)

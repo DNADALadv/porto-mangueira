@@ -111,6 +111,7 @@ export function drawBigMap() {
   }
   const icon = (x, z, txt, bg, r = 12) => { const [X, Y] = S(x, z); if (X < -20 || Y < -20 || X > Wd + 20 || Y > H + 20) return; c.fillStyle = bg; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.arc(X, Y, r, 0, Math.PI * 2); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `bold ${r + 2}px Segoe UI, Arial`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, X, Y + 1); };
   for (const d of W.doors || []) if (d.type === 'loja' && M.zoom > 0.45) icon(d.x, d.z, '$', '#2f7d32', 9);
+  for (const d of W.doors || []) if (d.type === 'oficina') icon(d.x, d.z, '🔧', '#ff2d7a', 13);
   for (const d of W.doors || []) if (d.type === 'armas') icon(d.x, d.z, '🔫', '#1d1d1d', 13);
   icon(W.hospital.x, W.hospital.z, '+', '#d32f2f', 14);
   if (W.policia) icon(W.policia.x, W.policia.z, '★', '#1e4fd1', 14);

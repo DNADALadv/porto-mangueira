@@ -5,11 +5,11 @@ import { rayBlock, blastProps, RAY_HIT } from './world.js';
 export const WEAPONS = {
   soco:         { name: 'Soco', icon: '👊', dmg: 18, rate: 0.42, range: 2.4, melee: true },
   machado:      { name: 'Machado', icon: '🪓', dmg: 55, rate: 0.62, range: 2.9, melee: true, swing: 0.4 },
-  pistola:      { name: 'Pistola', icon: '🔫', dmg: 30, rate: 0.26, range: 90, spread: 0.012, mag: 12, reload: 1.2 },
+  pistola:      { name: 'Pistola', icon: '🔫', head: 3, dmg: 30, rate: 0.26, range: 90, spread: 0.012, mag: 12, reload: 1.2 },
   smg:          { name: 'Submetralhadora', icon: '🔫', dmg: 15, rate: 0.075, range: 70, spread: 0.035, mag: 30, reload: 1.6, recoil: 0.007, kick: 0.3 },
-  escopeta:     { name: 'Escopeta', icon: '💥', dmg: 17, pellets: 8, rate: 0.85, range: 45, spread: 0.075, mag: 6, reload: 2.2 },
+  escopeta:     { name: 'Escopeta', icon: '💥', head: 1.6, dmg: 17, pellets: 8, rate: 0.85, range: 45, spread: 0.075, mag: 6, reload: 2.2 },
   metralhadora: { name: 'Fuzil AK', icon: '🔫', dmg: 18, rate: 0.1, range: 95, spread: 0.03, mag: 30, reload: 2 },
-  sniper:       { name: 'Fuzil de Precisão', icon: '🎯', dmg: 140, rate: 1.25, range: 400, spread: 0.002, mag: 5, reload: 2.6, recoil: 0.07, kick: 1.2 },
+  sniper:       { name: 'Fuzil de Precisão', icon: '🎯', head: 4, dmg: 140, rate: 1.25, range: 400, spread: 0.002, mag: 5, reload: 2.6, recoil: 0.07, kick: 1.2 },
   lanca:        { name: 'Lança-foguetes', icon: '🚀', rocket: true, rate: 1.1, dmg: 280, radius: 8, mag: 1, reload: 2.2 },
   minigun:      { name: 'Minigun', icon: '⚙️', dmg: 16, rate: 0.032, range: 95, spread: 0.05, mag: 200, reload: 3 },
   canhao:       { name: 'Canhão', icon: '💣', rocket: true, rate: 1.3, dmg: 420, radius: 11, speed: 80 },
@@ -90,11 +90,23 @@ export function shoot(shooter, origin, dir, weaponId) {
       if (t < best) { best = t; hitObj = target; }
     }
     const end = origin.clone().addScaledVector(d, Math.min(best, W.range));
+    // [melhorias] tiro na cabeça: confere a esfera da cabeça de quem foi atingido
+    let head = false;
+    if (hitObj && hitObj.K && hitObj.model?.biped) {
+      const sc = (hitObj.K.scale || 1) * (hitObj.model.root?.scale?.y || 1), hy = (hitObj.pos.y || 0) + hitObj.model.height * sc * 0.9;
+      head = raySphere(origin, d, tmp.set(hitObj.pos.x, hy, hitObj.pos.z), 0.3 * sc) < best + 0.6;
+    }
+    // [melhorias] dano cai com a distância (como no CS) e multiplica na cabeça
+    const falloff = W.rocket || W.melee ? 1 : Math.max(0.6, 1 - Math.pow(Math.min(best, W.range) / W.range, 2) * 0.4);
+    const dmg = W.dmg * falloff * (head ? (W.head ?? 2.5) : 1);
+    if (hitObj && hitObj.K) hitObj._hitDir = { d: d.clone(), p: end.clone(), t: G.t, head };
+    G.onBulletImpact?.({ origin: origin.clone(), end: end.clone(), dir: d.clone(), hit: hitObj, block: hitObj ? null : hitB, dist: best, range: W.range, weaponId, shooter, isPlayer, head });
+    if (head && isPlayer) G.onHeadshot?.(hitObj);
     if (isPlayer || Math.random() < 0.6) tracer(origin.clone().addScaledVector(d, 0.6), end);
     if (hitObj?.peer) { G.mp.hit(hitObj.peer, W.dmg * 0.55, weaponId); sfx.hit(); G.onHitMarker?.(); sparks(end, 0xff4040, 4); }
     else if (hitObj) {
       if (hitObj === G.player) G.player.damage(W.dmg * 0.55, shooter);
-      else { hitObj.damage(W.dmg, shooter); if (isPlayer) { sfx.hit(); G.onHitMarker?.(); } }
+      else { hitObj.damage(hitObj.K ? dmg : W.dmg * falloff, shooter); if (isPlayer) { sfx.hit(); G.onHitMarker?.(); } }
       if (hitObj.T) sparks(end, 0xffe08a, 5);
     } else if (best < W.range) { sparks(end, 0xcccccc, 3); if (hitB?.shop && end.y < 4 && end.y > 0.4) G.shatter?.(end, d); }
   }

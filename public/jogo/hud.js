@@ -64,7 +64,7 @@ const iconHtml = id => ICONS[id] ? `<img src="${ICONS[id]}">` : `<span class="em
 // ---------- roda de armas (segurar Tab) ----------
 const wheel = { open: false, sel: null, ang: 0, mx: 0, my: 0 };
 export function openWheel() {
-  if (wheel.open || !G.started || G.player.inCar || G.player.dead) return;
+  if (wheel.open || !G.started || G.player.inCar?.heli || G.player.inCar?.T?.tank || G.player.dead) return;
   wheel.open = true; wheel.mx = wheel.my = 0; wheel.sel = G.player.weapon; G.slowmo = 0.25;
   const el = $('wheel'), P = G.player, n = WEAPON_ORDER.length;
   el.innerHTML = WEAPON_ORDER.map((id, i) => {
@@ -131,7 +131,10 @@ export function updateHud(dt) {
     if ($('weapon').dataset.k !== key) { $('weapon').dataset.k = key; $('weapon').innerHTML = `<div class="wico">${iconHtml(P.weapon)}</div><div class="wtxt"><div class="wa">${ammo}</div><div class="wn">${W.name}</div></div>`; }
   }
   $('inv').textContent = P.invincible ? `⭐ INVENCÍVEL ${Math.ceil(P.invUntil - G.t)}s` : '';
-  $('cross').style.display = G.scoped || P.inCar || !G.started ? 'none' : '';
+  { const W = WEAPONS[P.weapon], c = P.inCar; // [battle] mira aparece dirigindo (arma que dá para usar pela janela) e no tanque
+    const carAim = c && (c.T?.tank || (!c.heli && W && !W.melee && !W.rocket));
+    $('cross').style.display = G.scoped || (c && !carAim) || !G.started ? 'none' : '';
+    $('cross').classList.toggle('car', !!carAim && !P.driveBy); }
   $('scope').classList.toggle('show', !!G.scoped);
   if (G.boss && !G.boss.dead) { $('boss').style.display = 'block'; $('bossBar').style.width = (G.boss.hp / G.boss.maxHp * 100) + '%'; $('bossName').textContent = G.boss.labelText || 'CHEFÃO'; }
   else $('boss').style.display = 'none';
@@ -204,6 +207,7 @@ function drawRadar() {
     if (d.type === 'casa') continue;
     const dd = Math.hypot(d.x - p.x, d.z - p.z);
     if (d.type === 'armas') { if (dd < gd) { gd = dd; gun = d; } if (dd < 220) icon(d.x, d.z, '🔫', '#1d1d1d'); }
+    else if (d.type === 'oficina') icon(d.x, d.z, '🔧', '#ff2d7a', '#fff', dd > 200);
     else if (dd < 150) icon(d.x, d.z, '$', '#2f7d32');
   }
   if (gun) icon(gun.x, gun.z, '🔫', '#1d1d1d', '#fff', true);

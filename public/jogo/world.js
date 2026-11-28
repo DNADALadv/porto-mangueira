@@ -3,6 +3,8 @@
 import { G, THREE, rand, randInt, pick, clamp, makeLabel, ASSETS, Water, loadTexture, loadGLTF } from './engine.js';
 import { REAL_SETS, hasRealBuildings, pickReal, placeReal, finishReal } from './realbuildings.js';
 import { simplifyGeo } from './models.js';
+import { HEROI_ARQ } from './heroi.js';
+import { FASTBACK_GLB } from './fastback.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const BLOCK = 56, ROAD = 16, N = 20, STEP = BLOCK + ROAD;
@@ -25,6 +27,8 @@ export async function preloadWorld(progress) {
   jobs.push(loadTexture('rocha_cor', `${T}rocha_cor.jpg`, { srgb: true }), loadTexture('rocha_normal', `${T}rocha_normal.jpg`)); // Poly Haven rock_face_03 (CC0)
   for (const m of ['street_lamp_01', 'fire_hydrant', 'metal_trash_can', 'modular_street_seating', 'shrub_02']) jobs.push(loadGLTF(m, `${O}${m}/${m}.gltf`));
   for (const m of ['robo', 'fantasma', 'alien', 'esqueleto', 'zumbi', 'mortovivo', 'machado', 'garota']) jobs.push(loadGLTF('m_' + m, `/jogo/assets/monstros/${m}.glb`).catch(e => console.warn('modelo', m, e)));
+  jobs.push(loadGLTF('fastback_glb', FASTBACK_GLB).catch(() => null)); // [fastback] modelo 3D do jogador
+  for (const [k, u] of Object.entries(HEROI_ARQ)) jobs.push(loadGLTF(k, u).catch(e => console.warn('personagem', k, e))); // [personagem]
   jobs.push(loadGLTF('soldier', '/jogo/assets/modelos/Soldier.glb'), loadGLTF('michelle', '/jogo/assets/modelos/Michelle.glb'), loadGLTF('ferrari', '/jogo/assets/modelos/ferrari.glb'));
   // armas, moto e rochas (Sketchfab, CC BY 4.0)
   for (const m of ['g19', 'a91', 'ak47', 'r870', 'kar98', 'rpg', 'moto', 'rockcliff']) jobs.push(loadGLTF('x_' + m, `/jogo/assets/extras-sf/${m}.glb`).catch(e => console.warn('extra', m, e)));
@@ -401,11 +405,14 @@ function propPool(gltfName, capacity, scale = 1, shadow = true) {
     if (!byMat.has(m.material)) byMat.set(m.material, []); byMat.get(m.material).push(geo.index ? geo.toNonIndexed() : geo);
   });
   // uma instância por material (antes era uma por pedaço do modelo: o banco tinha 16 desenhos)
-  for (const [mat, geos] of byMat) {
+  // [desempenho] qualidade baixa/média: objetos da rua sem mapas de relevo e rugosidade (os bancos custavam ~5 ms no Intel Iris)
+  const leve = ['baixo', 'medio'].includes(G.settings?.qualidade);
+  for (let [mat, geos] of byMat) {
+    if (leve && (mat.normalMap || mat.roughnessMap || mat.aoMap)) { mat = mat.clone(); mat.normalMap = mat.roughnessMap = mat.aoMap = mat.metalnessMap = null; mat.roughness = Math.max(mat.roughness ?? 0.8, 0.6); mat.needsUpdate = true; }
     let geo = geos.length > 1 ? mergeGeometries(geos) : geos[0];
     // objetos da rua vêm com detalhe de vitrine (o poste tinha 30 mil triângulos): reduz para uso em jogo
-    const tris = geo.attributes.position.count / 3, want = gltfName === 'street_lamp_01' ? 1400 : 700;
-    if (tris > want) { try { geo = simplifyGeo(geo, Math.max(0.02, want / tris), 0.03); } catch (e) { console.warn('simplificar', gltfName, e); } }
+    const tris = geo.attributes.position.count / 3, want = gltfName === 'street_lamp_01' ? 800 : 700; // [otimizacao] poste: 1400 -> 800
+    if (tris > want) { try { geo = simplifyGeo(geo, Math.max(0.02, want / tris), 0.08); } catch (e) { console.warn('simplificar', gltfName, e); } }
     const im = new THREE.InstancedMesh(geo, mat, capacity); im.count = 0; im.castShadow = shadow; im.receiveShadow = true; im.frustumCulled = false;
     G.scene.add(im); meshes.push(im);
   }
@@ -730,7 +737,7 @@ export function buildWorld() {
   for (const k of Object.keys(props)) if (W.pools[k]) W.pools[k].list = props[k];
   W.debris = []; W.jets = [];
   // luzes reais dos postes à noite (quantidade fixa para não travar)
-  W.lampLights = Array.from({ length: 6 }, () => { const l = new THREE.PointLight(0xffc27a, 0, 26, 1.6); l.visible = false; scene.add(l); return l; });
+  W.lampLights = Array.from({ length: 6 }, () => { const l = new THREE.PointLight(0xffc27a, 0, 34, 1.5); /* [noite] alcance maior */ l.visible = false; scene.add(l); return l; });
   // bolinha de luz dos postes (brilha à noite com o bloom)
   W.bulbMat = new THREE.MeshBasicMaterial({ color: 0x333028 });
   W.bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8), W.bulbMat, 70); W.bulbs.count = 0; W.bulbs.frustumCulled = false; scene.add(W.bulbs);
@@ -797,7 +804,7 @@ export function buildWorld() {
     W.bulbs.count = lamps.length; W.bulbs.instanceMatrix.needsUpdate = true;
     // luz real nos postes: só à noite e só a quantidade que a qualidade permite (cada luz pesa no PC)
     const allowed = (G.night || 0) > 0.35 ? (W.lampAllowed ?? 2) : 0;
-    W.lampLights.forEach((l, i) => { const p = lamps[i]; const on = !!p && i < allowed; if (l.visible !== on) l.visible = on; if (on) { l.position.set(p.x, 6.6, p.z); l.intensity = (G.night || 0) * 55; } });
+    W.lampLights.forEach((l, i) => { const p = lamps[i]; const on = !!p && i < allowed; if (l.visible !== on) l.visible = on; if (on) { l.position.set(p.x, 6.6, p.z); l.intensity = (G.night || 0) * (55 + 35 * Math.min(1, (G.nightLift || 0) / Math.max(0.01, G.night || 0))); } });
     // semáforos: os 40 mais perto, cor muda a cada 8 segundos
     const tl = W.tlPool.list.filter(p => !p.broken).map(p => [p, (p.x - cx) ** 2 + (p.z - cz) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, 40).map(a => a[0]);
     const phase = Math.floor(G.t / 8) % 2, col = new THREE.Color();
@@ -923,11 +930,20 @@ function scatterRocks(scene, W) {
     spots.push({ x, z, y: h - tall * 0.35, s, r: rand(0, 6.28), wide: rand(1.5, 2.4) });
   }
   const _mm = new THREE.Matrix4(), _qq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _ss = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  // [otimizacao] antes: 3 malhas x 70 rochas x 2.380 triângulos (~500 mil), sempre desenhadas e projetando sombra.
+  // agora: geometria com metade dos triângulos e rochas divididas em 8 setores ao redor da cidade,
+  // para a placa de vídeo descartar os setores fora da tela (e fora da sombra)
+  const SET = 8, setor = p => Math.floor(((Math.atan2(p.z, p.x) + Math.PI) / (Math.PI * 2)) * SET) % SET;
+  const porSetor = Array.from({ length: SET }, () => []); for (const p of spots) porSetor[setor(p)].push(p);
   for (const m of meshes) {
     const local = new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z).multiply(m.matrixWorld);
-    const im = new THREE.InstancedMesh(m.geometry, m.material, spots.length); im.castShadow = true; im.receiveShadow = true;
-    spots.forEach((p, i) => { _qq.setFromAxisAngle(up, p.r); _mm.compose(_pp.set(p.x, p.y, p.z), _qq, _ss.set(p.s * p.wide, p.s, p.s * p.wide)).multiply(local); im.setMatrixAt(i, _mm); });
-    im.computeBoundingSphere(); scene.add(im);
+    let geo = m.geometry; try { geo = simplifyGeo(m.geometry, 0.5, 0.01); } catch (e) { console.warn('rocha', e); }
+    for (const lista of porSetor) {
+      if (!lista.length) continue;
+      const im = new THREE.InstancedMesh(geo, m.material, lista.length); im.castShadow = true; im.receiveShadow = true;
+      lista.forEach((p, i) => { _qq.setFromAxisAngle(up, p.r); _mm.compose(_pp.set(p.x, p.y, p.z), _qq, _ss.set(p.s * p.wide, p.s, p.s * p.wide)).multiply(local); im.setMatrixAt(i, _mm); });
+      im.computeBoundingSphere(); scene.add(im);
+    }
   }
   // colisão em caixa (um pouco menor que a pedra) com topo onde dá para ficar em pé
   for (const p of spots) { const hw = Math.max(size.x, size.z) * p.s * p.wide * 0.3; addCollider({ x0: p.x - hw, z0: p.z - hw, x1: p.x + hw, z1: p.z + hw, h: p.y + size.y * p.s * 0.92 }); }

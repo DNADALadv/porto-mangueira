@@ -11,6 +11,10 @@ import { updateProjectiles, WEAPON_ORDER } from './weapons.js';
 import { Player } from './player.js';
 import { feed, announce, updateHud, hitMarker, hurtFlash, setLegend, showHelp, addMoney, makeWeaponIcons, openWheel, closeWheel, wheelMouse } from './hud.js';
 import './live.js';
+import './melhorias/battle1.js';
+import './melhorias/index.js';
+import './melhorias/dano.js';    // [battle] amassado, vidro, pneu furado
+import './melhorias/oficina.js'; // [battle] oficina: conserto, pintura e tuning // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
 import { initOnline, updateOnline } from './mp.js';
 import { pollGamepad } from './gamepad.js';
 import { updateInteriors } from './interiors.js';
@@ -19,7 +23,7 @@ import { loadSettings, buildSettingsMenu, preset } from './settings.js';
 
 loadSettings();
 initEngine(document.getElementById('game'));
-await preloadWorld(p => { const b = document.getElementById('play'); if (b) b.textContent = p < 1 ? `CARREGANDO ${Math.round(p * 100)}%` : '▶ JOGAR'; });
+await preloadWorld(p => { const b = document.getElementById('play'); if (b) b.textContent = p < 1 ? `CARREGANDO ${Math.round(p * 100)}%` : 'PREPARANDO A CIDADE…'; /* [desempenho] só vira JOGAR quando tudo estiver pronto */ });
 await loadSounds();
 await prepareCars();
 // online: todos no mesmo servidor recebem a mesma semente, então a cidade sai igual para todo mundo
@@ -118,26 +122,27 @@ function populate() {
   for (const a of G.actors) { const on = Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < shadowD; if (a._sh !== on) { a._sh = on; a.model.root.traverse(o => { if (o.isMesh) o.castShadow = on; }); } }
   const civ = G.actors.filter(a => a.kind === 'civil' && !a.dead).length;
   const maxCiv = Math.round(preset().pessoas * G.settings.densidadePessoas);
-  for (let i = civ; i < maxCiv; i++) { const q = randomSidewalkPoint(p, 110); if (near(q, 35)) continue; if (Math.random() < 0.12 && !G.raining && maxCiv - i >= 3) { i += spawnChatGroup(q.x, q.z).length - 1; } else G.spawnCivilian(q.x, q.z); }
+  // [melhorias] cria no máximo 2 pessoas, 1 carro e 2 estacionados por vez (antes vinha tudo junto, 1x por segundo = engasgo)
+  for (let i = civ, n = 0; i < maxCiv && n < 2; i++, n++) { const q = randomSidewalkPoint(p, 110); if (near(q, 35)) continue; if (Math.random() < 0.12 && !G.raining && maxCiv - i >= 3) { i += spawnChatGroup(q.x, q.z).length - 1; } else G.spawnCivilian(q.x, q.z); }
   const traffic = G.cars.filter(c => c.driver === 'npc').length;
   const maxTraffic = Math.round(preset().transito * G.settings.densidadeTransito);
-  for (let i = traffic; i < maxTraffic; i++) {
+  for (let i = traffic, n = 0; i < maxTraffic && n < 1; i++, n++) {
     const L = pick(W.lanes), along = clamp((L.axis === 'x' ? p.z : p.x) + rand(-150, 150), -HALF + 10, HALF - 10);
     const x = L.axis === 'x' ? L.c : along, z = L.axis === 'x' ? along : L.c;
     if (near({ x, z }, 45)) continue;
     const yaw = L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
-    const c = spawnCar(pick(['popular', 'popular', 'popular', 'taxi', 'picape', 'esportivo', 'moto', 'suv', 'van', 'cupe', ...(Math.random() < 0.12 ? ['ambulancia'] : [])]), x, z, yaw, { driver: 'npc', lane: L }); c.speed = 10;
+    const c = spawnCar(pick(['popular', 'popular', 'popular', 'taxi', 'picape', 'esportivo', 'moto', 'suv', 'van', 'cupe', 'fastback', ...(Math.random() < 0.12 ? ['ambulancia'] : [])]), x, z, yaw, { driver: 'npc', lane: L }); c.speed = 10;
   }
   // carros estacionados: só aparecem nas vagas perto do jogador (economiza muito desempenho)
   const maxParked = Math.round(preset().transito * 0.9);
-  let parked = G.cars.filter(c => c.parkSpot).length;
+  let parked = G.cars.filter(c => c.parkSpot).length; const parkedMax = parked + 2;
   for (const s of W.parking) {
     if (s.car && (!G.cars.includes(s.car) || s.car.driver || Math.hypot(s.car.pos.x - s.x, s.car.pos.z - s.z) > 4)) { if (s.car.parkSpot === s) s.car.parkSpot = null; s.car = null; s.cool = G.t + 45; }
   }
   for (const s of W.parking) {
-    if (parked >= maxParked) break;
+    if (parked >= maxParked || parked >= parkedMax) break;
     if (s.car || (s.cool && G.t < s.cool) || !near(s, 170) || near(s, 40)) continue;
-    s.car = spawnCar(pick(['popular', 'popular', 'esportivo', 'picape', 'taxi', 'moto', 'suv', 'van', 'cupe']), s.x, s.z, s.yaw); s.car.parkSpot = s; parked++;
+    s.car = spawnCar(pick(['popular', 'popular', 'esportivo', 'picape', 'taxi', 'moto', 'suv', 'van', 'cupe', 'fastback']), s.x, s.z, s.yaw); s.car.parkSpot = s; parked++;
   }
   // polícia conforme as estrelas
   const stars = Math.ceil(G.wanted - 0.001);
@@ -146,13 +151,14 @@ function populate() {
   const pcars = G.cars.filter(c => c.chase && !c.wreck).length;
   for (let i = pcars; i < Math.max(0, stars - 1); i++) { const q = randomRoadPoint(); if (Math.hypot(q.x - p.x, q.z - p.z) > 140) { const r = freePointNear(p, 70, 110); spawnCar('policia', r.x, r.z, rand(0, 6), { chase: true }); } else spawnCar('policia', q.x, q.z, rand(0, 6), { chase: true }); }
   // à noite os monstros saem pelas ruas (no máximo 3 por perto)
-  if (G.settings.monstrosNoite !== false && G.night > 0.6 && !G.interior) {
+  const HM = G.settings.monstrosHorario || (G.settings.monstrosNoite === false ? 'nunca' : 'noite');
+  if (!G.interior && (HM === 'sempre' || (HM === 'noite' && G.night > 0.6) || (HM === 'dia' && G.night < 0.4) || (HM === 'tarde' && G.dayTime > 0.38 && G.dayTime < 0.55))) {
     const mons = G.actors.filter(a => a.K.monster && !a.dead && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 150).length;
     if (mons < 3 && Math.random() < 0.25) { const k = pick(['fantasma', 'fantasma', 'esqueleto', 'zumbi3d', 'alien']); const q = freePointNear(p, 45, 70); spawnActor(k, q.x, q.z, { hpMul: 0.8 }); }
   }
 }
 // carros estacionados no começo
-for (let i = 0; i < 6; i++) { const q = freePointNear(W.spawn, 10, 30); spawnCar(pick(['popular', 'esportivo', 'picape']), q.x, q.z, rand(0, 6)); }
+for (let i = 0; i < 6; i++) { const q = freePointNear(W.spawn, 10, 30); spawnCar(i === 0 ? 'fastback' : pick(['popular', 'esportivo', 'picape', 'fastback']), q.x, q.z, rand(0, 6)); } // [fastback] sempre um perto do começo
 G.dropPickup(W.spawn.x + 4, W.spawn.z + 4, 'arma', 'Bem-vindo!');
 // helicópteros: no telhado do hospital, da delegacia e um no parque onde o jogo começa
 {
@@ -202,13 +208,14 @@ G.onKey = code => {
   if (code === 'KeyM') return toggleMap();
   if (code === 'KeyE' && G.useDoor?.()) return;
   if (code === 'KeyF' || code === 'KeyE') G.player.tryCarToggle();
-  if (code === 'Tab') openWheel();
+  if (code === 'Tab') openWheel(); // [battle] também dentro do carro/moto (empinar agora é Ctrl)
   if (code === 'KeyB') G.markGunShop?.();
+  if (code === 'KeyJ') G.marcarOficina?.();
   if (code === 'KeyR') G.player.reload();
   if (code === 'KeyC') { G.fp = !G.fp; G.camPitch = G.fp ? 0 : 0.25; announce(G.fp ? '👁️ PRIMEIRA PESSOA' : '🎥 TERCEIRA PESSOA', 'tecla C troca a câmera', '#fff'); }
   if (/^Digit[1-9]$/.test(code)) G.player.selectSlot(Number(code.slice(5)) - 1);
   if (code === 'KeyL') document.getElementById('legend').classList.toggle('hide');
-  if (code === 'KeyH') document.getElementById('help').classList.toggle('show');
+  if (code === 'KeyH') { if (G.player?.inCar && !G.player.inCar.heli) G.buzina?.(G.player.inCar); else document.getElementById('help').classList.toggle('show'); }
   if (code === 'KeyK') { setVolume(G.muted ? 1 : 0); announce(G.muted ? '🔇 SOM DESLIGADO' : '🔊 SOM LIGADO', '', '#fff'); }
   if (code === 'KeyO' && G.started) openSettings();
   if (code === 'KeyP') pause(!G.paused);
@@ -252,21 +259,34 @@ function start() {
 
 // ---------- loop ----------
 let last = performance.now(), popT = 0, wantedT = 0, frame = 0, fpsT = 0, fpsN = 0;
+// [melhorias] simulação em passos de no máximo 1/50 s: carro, pulo e tiro se comportam igual com 30 ou 144 FPS
+function stepWorld(h) {
+  G.t += h; G.dt = h;
+  G.player.update(h);
+  for (const a of G.actors) a.update(h);
+  for (const c of G.cars) c.update(h);
+  updateProjectiles(h);
+}
+// [estabilidade] se qualquer parte do jogo der erro num quadro, o jogo segue rodando (antes um erro congelava tudo)
+let errosLoop = 0;
 function loop(now) {
-  const rawDt = Math.min(0.05, (now - last) / 1000); last = now;
+  try { loopQuadro(now); }
+  catch (e) { if (errosLoop++ < 5) console.error('[jogo] erro no quadro (o jogo continua):', e); last = now; }
+  requestAnimationFrame(loop);
+}
+function loopQuadro(now) {
+  const rawDt = Math.min(0.1, (now - last) / 1000); last = now; // [melhorias] antes 0.05: abaixo de 20 FPS o jogo ficava em câmera lenta
   const dt = rawDt * (G.slowmo || 1);
   if (!G.paused) dynamicResolution(rawDt);
   pollGamepad(rawDt);
   if (wheelMouse(G.mouse.dx, G.mouse.dy)) G.mouse.dx = G.mouse.dy = 0;
   if (G.mapOpen) drawBigMap();
   if (!G.paused && !G.mapOpen) {
-    G.t += dt; G.dt = dt;
+    const steps = Math.min(4, Math.max(1, Math.ceil(dt * 50 - 1e-6))), h = dt / steps;
+    for (let s = 0; s < steps; s++) stepWorld(h);
+    G.dt = dt;
     updateSky(dt);
-    G.player.update(dt);
-    for (const a of G.actors) a.update(dt);
-    for (const c of G.cars) c.update(dt);
     updateOnline(dt);
-    updateProjectiles(dt);
     updateEffects(dt);
     // itens
     const pp = G.player.inCar ? G.player.inCar.pos : G.player.pos;
@@ -281,7 +301,7 @@ function loop(now) {
     // estrelas baixam se o jogador ficar na moita
     G.wantedTimer += dt;
     if (G.wanted > 0 && G.wantedTimer > 25) { G.wanted = Math.max(0, Math.ceil(G.wanted) - 1); G.wantedTimer = 0; if (G.wanted === 0) feed('✅ A polícia desistiu de você', 'help'); }
-    if ((popT -= dt) <= 0) { popT = 1; populate(); }
+    if ((popT -= dt) <= 0) { popT = 0.25; populate(); }
     G.nearCar = !G.player.inCar && !G.interior && nearestCar(G.player.pos, 2.8);
     const door = G.nearDoor?.();
     showHelp(door ? door.help : G.player.inCar?.heli ? '🚁 <kbd>Espaço</kbd> sobe • <kbd>Shift</kbd> desce • <kbd>W</kbd>/<kbd>S</kbd> frente/trás • <kbd>A</kbd>/<kbd>D</kbd> gira • <kbd>F</kbd> sai' : G.nearCar ? (G.nearCar.heli ? 'Aperte <kbd>F</kbd> para pilotar o <b>helicóptero</b>.' : 'Aperte <kbd>F</kbd> para entrar no veículo.') : G.player.inCar && Math.abs(G.player.inCar.speed) < 2 && !G.tipCar ? 'Aperte <kbd>F</kbd> para sair • <kbd>C</kbd> câmera interna' : '');
@@ -295,7 +315,6 @@ function loop(now) {
   if (G.renderer.shadowMap.enabled && (frame++ % preset().shadowEvery === 0)) G.renderer.shadowMap.needsUpdate = true;
   render();
   fpsN++; fpsT += dt; if (fpsT >= 0.5) { document.getElementById('fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; }
-  requestAnimationFrame(loop);
 }
 // ---------- vida regenera até 50% depois de 6 s sem levar dano ----------
 function regen(dt) { const P = G.player; if (!P.dead && P.hp < 50 && G.t - (G.lastHurt || -99) > 6) P.hp = Math.min(50, P.hp + dt * 4); }
@@ -318,4 +337,5 @@ function updateRain(dt) {
 G.camera.position.set(W.spawn.x, 8, W.spawn.z + 10);
 requestAnimationFrame(loop);
 window.G = G; // para testes no console
+{ const b = document.getElementById('play'); if (b) b.textContent = 'JOGAR'; } // agora sim: clicar já começa
 window.__kick = () => requestAnimationFrame(loop); // testes: reinicia o loop quando o navegador pausa a aba

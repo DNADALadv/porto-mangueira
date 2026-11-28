@@ -1,18 +1,35 @@
 // Jogador: andar, correr, pular, atirar, entrar e sair dos carros, câmera em terceira pessoa.
 import { G, THREE, clamp, angleDiff, sfx, engineSound, spawnParticle, rand } from './engine.js';
+const _hvT = new THREE.Vector3(), _dv = new THREE.Vector3();
+const chao = (x, z, y) => (G.alturaChao ? G.alturaChao(x, z, y) : groundAt(x, z, y)); // [chao] inclui calçada e grama // [fluidez2] [acrobacia]
 import { groundAt, collideCircle, rayBlock, RAY_HIT, terrainH, WATER_Y } from './world.js';
 import { buildHuman, animateHuman } from './actors.js';
-import { setHeldWeapon, aimGltfHuman } from './models.js';
+import { posturaHeroi } from './heroi.js';
+import { setHeldWeapon, aimGltfHuman, playClip } from './models.js';
 import { shoot, WEAPONS, WEAPON_ORDER, axeAngle } from './weapons.js';
 import { nearestCar } from './vehicles.js';
 import { updateViewmodel, viewmodelKick, viewmodelMuzzle } from './viewmodel.js';
 
+// banco do motorista por tipo de veículo (lado, altura, frente) — o personagem fica sentado dentro, não "voando"
+function SEAT(c) {
+  // a animação "dirigindo" tem o quadril 0,95 m acima dos pés (cadeira alta): desce até o banco de cada veículo
+  if (c.T.bike) return { x: 0, y: -0.12, z: -0.25 };
+  if (c.boat) return { x: 0.45, y: 0.3, z: -0.05 };
+  if (c.T.bus) return { x: 0.75, y: 0.35, z: c.T.l / 2 - 1.5 };
+  // carro: mede a altura real do modelo uma vez (picape alta, SUV, sedã baixo) e põe o quadril a ~40% dela
+  if (c._mh == null) { const yaw = c.model.rotation.y; c.model.rotation.y = 0; c.model.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(c.model); c._mh = bb.max.y - c.model.position.y; c._ml = bb.max.z - bb.min.z; c.model.rotation.y = yaw; }
+  // [battle] cabe no carro: pés no assoalho, cabeça abaixo do teto (carro baixo = motorista um pouco menor)
+  // (pernas dobradas de carro de passeio: pés 0,41 abaixo do quadril, topo da cabeça 0,8 acima; quadril 0,95 acima da raiz)
+  const top = c._mh, k = Math.min(1, Math.max(0.72, (top - 0.28) / 1.21));
+  const P = Math.min(Math.max(0.2 + 0.41 * k, top * 0.42), top - 0.1 - 0.8 * k);
+  return { x: c.T.w * 0.2, y: P - 0.95 * k, z: c.T.l * 0.02, k, legs: true };
+}
 export class Player {
   constructor(x, z) {
     this.pos = new THREE.Vector3(x, 0, z); this.vy = 0; this.yaw = 0; this.phase = 0;
     this.hp = 100; this.armor = 0; this.dead = false; this.inCar = null; this.radius = 0.45;
     this.weapons = { soco: Infinity, machado: Infinity, pistola: 78 }; this.mag = { soco: Infinity, machado: Infinity, pistola: 12 }; this.weapon = 'pistola'; this.fireCd = 0; this.invUntil = 0; this.reloading = 0; this.aimT = 0;
-    this.model = buildHuman({ skin: 0xe0ac69, shirt: 0xfe2c55, pants: 0x1b1b2a, hair: 0x3a2412, tint: 0xffffff, variant: G.settings?.personagem === 'soldado' ? 'soldier' : 'robo' });
+    this.model = buildHuman({ skin: 0xe0ac69, shirt: 0xfe2c55, pants: 0x1b1b2a, hair: 0x3a2412, tint: 0xffffff, variant: G.settings?.personagem === 'soldado' ? 'soldier' : G.settings?.personagem === 'robo' ? 'robo' : 'heroi' });
     setHeldWeapon(this.model, 'pistola');
     G.scene.add(this.model.root);
     G.camYaw = 0; G.camPitch = 0.25;
@@ -73,7 +90,7 @@ export class Player {
     G.camYaw -= M.dx * 0.0025 * sens; const zoomSens = G.fp && G.mouse.right ? (this.weapon === 'sniper' ? 0.25 : 0.6) : 1;
     G.camYaw += M.dx * 0.0025 * sens * (1 - zoomSens);
     G.camPitch = clamp(G.camPitch + M.dy * 0.002 * sens * inv * zoomSens, G.fp ? -1.35 : -0.35, G.fp ? 1.35 : 1.1); M.dx = M.dy = 0;
-    if (M.wheel) { if (!this.inCar) this.switchWeapon(M.wheel > 0 ? 1 : -1); M.wheel = 0; }
+    if (M.wheel) { if (!this.inCar || (!this.inCar.heli && !this.inCar.T.tank)) this.switchWeapon(M.wheel > 0 ? 1 : -1); M.wheel = 0; } // [battle] troca de arma dirigindo também
     if (this.dead) { this.model.root.visible = true; updateViewmodel(dt, this, false, false); this.model.body.rotation.x = Math.max(this.model.body.rotation.x - dt * 4, -Math.PI / 2); this.updateCamera(dt); return; }
 
     // passageiro do ônibus: só acompanha (G desce)
@@ -84,22 +101,44 @@ export class Player {
     if (this.inCar) {
       const c = this.inCar;
       this.pos.copy(c.pos);
-      // na moto o personagem aparece sentado, inclinando junto
-      if (c.T.bike) {
-        const m = this.model, f = c.forward; m.root.visible = !G.fp;
-        m.root.position.copy(c.pos).addScaledVector(f, -0.18); m.root.position.y = c.pos.y - 0.28;
-        m.root.rotation.order = 'YXZ'; m.root.rotation.set(0.12, c.yaw, c.model.userData.body.rotation.z);
-        if (m.parts?.gun) m.parts.gun.visible = false;
-        animateHuman(m, 0, 0, true);
-        if (m.gltf) aimGltfHuman(m, f.clone().setY(-0.25).normalize(), 'pistola');
+      // [battle] sentado no banco do motorista (carro, moto, lancha, ônibus), com as mãos no volante e inclinando junto
+      if (!c.heli && !c.T.tank) {
+        const m = this.model, f = c.forward, side = new THREE.Vector3(f.z, 0, -f.x), S = SEAT(c);
+        m.root.visible = !G.fp;
+        m.root.position.copy(c.pos).addScaledVector(side, S.x).addScaledVector(f, S.z); m.root.position.y = c.pos.y + S.y;
+        m._base ??= m.root.scale.x; m.root.scale.setScalar(m._base * (S.k || 1));
+        const lean = c.T.bike ? c.model.userData.body.rotation.z : 0, wheelie = c.T.bike ? -(c.wheelie || 0) * 0.9 : 0;
+        m.root.rotation.order = 'YXZ'; m.root.rotation.set(-(c.pitch || 0) + wheelie, c.yaw, (c.roll || 0) + lean);
+        if (m.parts?.gun) m.parts.gun.visible = !!this.driveBy;
+        if (playClip(m, 'Drive') && S.legs) { // [battle] dobra as pernas (a animação vem com o banco alto de caminhão)
+          const L = m._legs ||= (() => { const o = {}; m.root.traverse(b => { if (b.isBone && /^(thigh|calf)_[lr]$/.test(b.name)) o[b.name] = b; }); return o; })();
+          const bend = (b, a) => { if (!b) return; const u = b.userData; if (u.legQ && b.quaternion.equals(u.legQ)) b.quaternion.copy(u.legBase); (u.legBase ||= new THREE.Quaternion()).copy(b.quaternion); b.rotateX(a); (u.legQ ||= new THREE.Quaternion()).copy(b.quaternion); }; // quadro sem animação: não acumula
+          for (const sd of ['l', 'r']) { bend(L['thigh_' + sd], -0.55); bend(L['calf_' + sd], -0.15); }
+        } else if (!m.actions?.Drive) { animateHuman(m, 0, 0, true); if (m.gltf) aimGltfHuman(m, f.clone().setY(-0.25).normalize(), 'pistola'); }
       }
-      if (!c.heli) engineSound(true, c.speed);
+      // [battle] atirar de dentro do veículo (pela janela): pistola, submetralhadora e fuzis; mira com o mouse
+      this.fireCd -= dt;
+      { const W0 = WEAPONS[this.weapon], inMag0 = this.mag[this.weapon] ?? 0;
+        this.driveBy = !c.T.tank && !c.heli && W0 && !W0.melee && !W0.rocket && (M.down || M.right);
+        if (this.driveBy && M.down && this.fireCd <= 0 && this.reloading <= 0) {
+          if (inMag0 > 0) {
+            this.fireCd = W0.rate * 1.15; const dir = this.aimDir(), f = c.forward, side = new THREE.Vector3(f.z, 0, -f.x);
+            const toSide = Math.sign(side.dot(dir)) || 1; // sai pela janela do lado para onde está mirando
+            const o = c.pos.clone().addScaledVector(side, toSide * (c.T.w / 2 + 0.25)).setY(c.pos.y + Math.min(1.35, c.T.h * 0.85));
+            shoot(this, o, dir, this.weapon); G.muzzleFlash?.(o, this.weapon); this.mag[this.weapon]--;
+            G.recoil = (G.recoil || 0) + (W0.recoil ?? 0.012);
+          } else if (this.weapons[this.weapon] > 0) this.reload();
+        }
+        if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { const need = W0.mag - this.mag[this.weapon], n = Math.min(need, this.weapons[this.weapon]); this.mag[this.weapon] += n; this.weapons[this.weapon] -= n; sfx.click(); } }
+      }
+      if (!c.heli) engineSound(!G.motorEsportivo?.(c), c.speed); // [escape] carro de potência usa o ronco esportivo
       // tanque atira com o canhão
       if (c.T.tank) { this.fireCd -= dt; if (M.down && this.fireCd <= 0) { this.fireCd = WEAPONS.canhao.rate; const dir = this.aimDir(); const o = c.pos.clone().setY(2.3).addScaledVector(new THREE.Vector3(dir.x, 0, dir.z).normalize(), 3.5); shoot(this, o, dir, 'canhao'); G.shake = Math.max(G.shake, 0.3); } }
       updateViewmodel(dt, this, false, false);
       this.updateCamera(dt); return;
     }
 
+    if (this.model._base != null && this.model.root.scale.x !== this.model._base) this.model.root.scale.setScalar(this.model._base); // saiu do carro: tamanho normal
     // gancho puxando o jogador
     if (this.hook) { this.updateHook(dt); return; }
     // andar relativo à câmera
@@ -114,31 +153,59 @@ export class Player {
     const mv = cf.multiplyScalar(fwd).add(cr.multiplyScalar(side));
     const moving = mv.lengthSq() > 0.01;
     if (moving) mv.normalize();
-    this.pos.addScaledVector(mv, speed * dt);
+    // [fluidez2] aceleração e freada curtas (0,1-0,15 s) em vez de 0 -> 100% no mesmo quadro; no ar quase não muda a direção
+    this.hv ??= new THREE.Vector3();
+    const onGround = this.pos.y <= chao(this.pos.x, this.pos.z, this.pos.y) + 0.05 || this.swim;
+    const kAcc = onGround ? (moving ? 11 : 15) : 2.5;
+    if (!this.diving) this.hv.lerp(_hvT.copy(mv).multiplyScalar(moving ? speed : 0), 1 - Math.exp(-dt * kAcc));
+    if (!moving && this.hv.lengthSq() < 0.0004) this.hv.set(0, 0, 0);
+    this.pos.addScaledVector(this.hv, dt);
+    const realSpeed = this.hv.length();
     // pulo e gravidade
     // chão = rua ou telhado/contêiner embaixo (dá para andar em cima dos prédios)
-    let floor = groundAt(this.pos.x, this.pos.z, this.pos.y);
+    let floor = chao(this.pos.x, this.pos.z, this.pos.y + 0.3); // [chao] sobe o meio-fio sozinho (degrau de até 30 cm)
     if (this.swim) { // boia na superfície (caiu do píer: desce até a água) e espirra água nas braçadas
       floor = WATER_Y - 0.95; if (this.pos.y > floor + 0.05) { this.vy = Math.min(this.vy, 0); } else { this.vy = 0; this.pos.y = floor + Math.sin(G.t * 2.2) * 0.05; }
       if (moving && Math.random() < dt * (run ? 14 : 9)) { const f = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); G.spawnWater?.(this.pos.x + f.x * 0.6 + rand(-0.3, 0.3), this.pos.z + f.z * 0.6 + rand(-0.3, 0.3)); }
     }
-    if (k.Space && this.pos.y <= floor + 0.001 && !this.swim) this.vy = 7.5;
-    this.vy -= 22 * dt; this.pos.y = Math.max(floor, this.pos.y + this.vy * dt); if (this.pos.y === floor) this.vy = Math.max(0, this.vy);
+    // [melhorias] pulo que "perdoa": vale até 0,1 s depois de sair da borda (coyote time)
+    // e guarda o aperto por 0,12 s antes de tocar o chão (buffer): o pulo nunca "come" o comando
+    if (this.pos.y <= floor + 0.001) this.groundT = G.t;
+    if (k.Space) this.jumpT = G.t;
+    if (!this.swim && this.vy <= 0 && G.t - (this.jumpT ?? -9) < 0.12 && G.t - (this.groundT ?? -9) < 0.1) { this.vy = 7.5; this.jumpT = this.groundT = -9; }
+    // [acrobacia] MERGULHO: no ar, caindo e a mais de 5 m do chão, segurar Shift = mergulho de cabeça
+    const alt = this.pos.y - floor, wasAir = alt > 0.02;
+    if (!this.swim && wasAir && run && this.vy < -1 && (alt > 5 || this.diving)) { if (!this.diving) { this.diving = true; G.onDive?.(this, true); } }
+    else if (this.diving) { this.diving = false; G.onDive?.(this, false); }
+    if (this.diving) {
+      // ganha velocidade para a frente (para onde a câmera olha, ou para onde as setas mandam) e cai mais rápido
+      const dirD = moving ? mv : _dv.set(Math.sin(G.camYaw + Math.PI), 0, Math.cos(G.camYaw + Math.PI));
+      this.hv.lerp(_hvT.copy(dirD).multiplyScalar(26), 1 - Math.exp(-dt * 1.6));
+      this.vy = Math.max(this.vy - 40 * dt, -58);
+    } else this.vy -= 22 * dt;
+    const vyImpact = this.vy;
+    this.pos.y = Math.max(floor, this.pos.y + this.vy * dt);
+    if (this.pos.y === floor) {
+      // [acrobacia] POUSO: queda alta = pouso agachado com poeira e tremor (sem dano); correndo = cambalhota que mantém o embalo
+      if (wasAir && vyImpact < -11 && !this.swim) this.land(-vyImpact, run && moving);
+      this.vy = Math.max(0, this.vy);
+    }
     collideCircle(this.pos, this.radius, this.pos.y + 0.05);
     // carros parados empurram o jogador
-    for (const c of G.cars) { if (c.falling) continue; const dx = this.pos.x - c.pos.x, dz = this.pos.z - c.pos.z, d = Math.hypot(dx, dz), min = c.T.w / 2 + 0.6; if (d < min && d > 0.01) { this.pos.x += dx / d * (min - d); this.pos.z += dz / d * (min - d); } }
+    if (G.colisao) G.colisao.jogador(this); // [colisao] carros como caixa + pessoas e inimigos não se atravessam
+    else for (const c of G.cars) { if (c.falling) continue; const dx = this.pos.x - c.pos.x, dz = this.pos.z - c.pos.z, d = Math.hypot(dx, dz), min = c.T.w / 2 + 0.6; if (d < min && d > 0.01) { this.pos.x += dx / d * (min - d); this.pos.z += dz / d * (min - d); } }
 
     this.aimT = Math.max(0, this.aimT - dt);
     const aiming = G.mouse.down || G.mouse.right || this.aimT > 0;
-    const wantYaw = (aiming || G.fp) ? G.camYaw + Math.PI : moving ? Math.atan2(mv.x, mv.z) : this.yaw;
-    this.yaw += angleDiff(this.yaw, wantYaw) * Math.min(1, dt * 12);
-    this.phase += dt * (moving ? speed * 1.7 : 0);
+    const wantYaw = (aiming || G.fp) ? G.camYaw + Math.PI : this.diving && this.hv.lengthSq() > 1 ? Math.atan2(this.hv.x, this.hv.z) : moving ? Math.atan2(mv.x, mv.z) : this.yaw;
+    this.yaw += angleDiff(this.yaw, wantYaw) * (1 - Math.exp(-dt * 14)); // [melhorias] suavização igual em qualquer FPS
+    this.phase += dt * realSpeed * 1.7;
     // passos no chão
     const st = Math.sign(Math.sin(this.phase)); if (moving && this.pos.y <= floor + 0.01 && !this.swim && st !== this.lastStep) sfx.step(); this.lastStep = st;
     // rolando no chão depois de pular do carro
     if (this.tumble > 0) { this.tumble -= dt; this.model.body.rotation.x = -Math.sin((0.9 - this.tumble) / 0.9 * Math.PI * 2) * 1.2; }
     const m = this.model; m.root.position.copy(this.pos); m.root.rotation.y = this.yaw; m.root.visible = !G.fp;
-    const sw = this.swim ? 1 : 0; m.body.rotation.x += ((sw ? 1.3 : 0) - m.body.rotation.x) * Math.min(1, dt * 6); m.body.position.y += ((sw ? 0.95 : 0) - m.body.position.y) * Math.min(1, dt * 6);
+    const sw = this.swim ? 1 : 0; m.body.rotation.x += ((sw ? 1.3 : this.diving ? 1.35 : 0) - m.body.rotation.x) * Math.min(1, dt * (this.diving ? 4 : 6)); m.body.position.y += ((sw ? 0.95 : 0) - m.body.position.y) * Math.min(1, dt * 6);
     if (sw) m.body.rotation.z = Math.sin(this.phase * 0.5) * 0.18 * (moving ? 1 : 0.3); else if (m.body.rotation.z) m.body.rotation.z *= 0.8; // rola o corpo a cada braçada
     if (m.parts?.gun) m.parts.gun.visible = !sw && m.heldWeapon && m.heldWeapon !== 'soco';
     updateViewmodel(dt, this, moving, run);
@@ -148,8 +215,11 @@ export class Player {
     const holder = m.parts?.gun;
     if (holder) { if (!holder.userData.q0) holder.userData.q0 = holder.quaternion.clone(); const k = this.weapon === 'machado' && this.swingT > 0 ? Math.sin((1 - this.swingT / 0.4) * Math.PI) : 0; holder.quaternion.copy(holder.userData.q0); if (this.weapon === 'machado') holder.rotateX(axeAngle(this.swingT)); }
     const meleeW = WEAPONS[this.weapon]?.melee;
-    animateHuman(m, this.phase, moving ? Math.min(1, speed / 5) : 0, aiming && !meleeW);
+    animateHuman(m, this.phase, Math.min(1, realSpeed / 5), aiming && !meleeW);
+    if (this.swim) playClip(m, 'Swim', 0.35, moving ? (run ? 1.4 : 1) : 0.45); // [battle] braçadas de verdade
     if (m.gltf && aiming && !meleeW && this.reloading <= 0) aimGltfHuman(m, this.aimDir(), this.weapon);
+    if (!(aiming && !meleeW)) posturaHeroi(m, this, realSpeed, dt); // [postura] braços junto ao corpo, tronco inclinando (personagem homem de preto)
+    G.comboPose?.(m, dt); // [combate] golpes do combo por cima da animação
     // recarga
     if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { const W0 = WEAPONS[this.weapon], need = W0.mag - this.mag[this.weapon], n = Math.min(need, this.weapons[this.weapon]); this.mag[this.weapon] += n; this.weapons[this.weapon] -= n; sfx.click(); } }
 
@@ -158,9 +228,11 @@ export class Player {
     const W = WEAPONS[this.weapon];
     const inMag = this.mag[this.weapon] ?? 0;
     if (M.down && this.fireCd <= 0 && this.reloading <= 0 && inMag <= 0 && !W.melee) { if (this.weapons[this.weapon] > 0) this.reload(); else if (this.fireCd <= 0) { this.fireCd = 0.4; sfx.click(); if (!this.has(this.weapon)) this.switchWeapon(-1); } }
-    if (M.down && !this.swim && this.fireCd <= 0 && this.reloading <= 0 && (W.melee || inMag > 0)) {
+    if (M.down && W.melee && !this.swim && this.fireCd <= 0 && G.combo) { this.fireCd = G.combo.ataque(this, this.weapon); this.aimT = 0.5; } // [combate] soco/machado viram combo
+    else if (M.down && !this.swim && this.fireCd <= 0 && this.reloading <= 0 && (W.melee || inMag > 0)) {
       this.fireCd = W.rate; this.aimT = W.melee ? 0.5 : 1.2; if (W.swing) this.swingT = W.swing;
       const dir = this.aimDir();
+      G.applySpray?.(this, dir, W, this.weapon); // [melhorias] recuo em padrão (CS) + imprecisão andando/pulando
       // o tiro sai do cano da arma que está na mão
       const fpm = G.fp ? viewmodelMuzzle() : null;
       const origin = fpm ? fpm.getWorldPosition(new THREE.Vector3()) : m.muzzle ? m.muzzle.getWorldPosition(new THREE.Vector3()) : this.pos.clone().setY(this.pos.y + 1.5).addScaledVector(new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)), 0.6);
@@ -200,6 +272,7 @@ export class Player {
   endHook() { this.hook = null; G.scene.remove(this.hookLine, this.hookTip); }
   updateHook(dt) {
     const H = this.hook, hand = this.pos.clone().setY(this.pos.y + 1.4);
+    if (this.diving) { this.diving = false; G.onDive?.(this, false); H.t = Math.max(H.t || 0, 0.45); } // [acrobacia] gancho no mergulho: já sai puxando rápido
     // cabo voando até o ponto, depois puxa
     H.out = Math.min(1, H.out + dt * 90 / Math.max(10, H.len));
     const tip = hand.clone().lerp(H.p, H.out), a = this.hookLine.geometry.attributes.position;
@@ -236,14 +309,27 @@ export class Player {
     const origin = this.pos.clone().setY(this.pos.y + 1.7);
     return aimPoint.sub(origin).normalize();
   }
+  // [acrobacia] pouso: v = velocidade de queda (m/s)
+  land(v, roll) {
+    const k = Math.min(1, (v - 11) / 25), m = this.model; // 0 = pulo alto, 1 = queda de prédio
+    if (roll && k < 0.75) this.tumble = 0.9; // cambalhota: não perde a corrida
+    else { m.body.position.y = -0.2 - 0.45 * k; m.body.rotation.x = 0.2 + 0.45 * k; this.hv.multiplyScalar(0.3 - 0.2 * k); }
+    G.shake = Math.max(G.shake || 0, 0.12 + 0.55 * k);
+    G.onLand?.(this.pos.clone(), v, k, roll && k < 0.75);
+  }
   updateCamera(dt) {
     const cam = G.camera;
     const c = this.inCar || this.ride;
+    // [acrobacia] velocidade real (a pé, no gancho, caindo ou no carro), usada pela câmera e pelo desfoque
+    const pp = c ? c.pos : this.pos;
+    if (this._lp && dt > 0) { let v = this._lp.distanceTo(pp) / dt; if (v > 120) v = this.spd3 || 0; this.spd3 = (this.spd3 || 0) + (Math.min(v, 80) - (this.spd3 || 0)) * Math.min(1, dt * 4); }
+    (this._lp ||= new THREE.Vector3()).copy(pp);
+    const fast = c ? 0 : Math.max(0, (this.spd3 || 0) - 9);
     if (G.fp) return this.updateFpCamera(dt);
     cam.near = 0.15; G.scoped = false;
     const target = c ? c.pos.clone().setY(c.camY ?? (c.pos.y + (c.T.tank ? 3 : 1.8))) : this.pos.clone().setY(this.pos.y + 1.9);
     const IB = G.interior?.root?.userData.box;
-    const dist = c ? (c.heli ? 15 : c.T.bus ? 17 : c.T.tank ? 13 : c.T.bike ? 6.5 : 9.5) : IB ? (G.mouse.right ? 2.2 : 3) : (G.mouse.right ? 3.4 : 5.2);
+    const dist = c ? (c.heli ? 15 : c.T.bus ? 17 : c.T.tank ? 13 : c.T.bike ? 6.5 : 9.5) : IB ? (G.mouse.right ? 2.2 : 3) : (G.mouse.right ? 3.4 : 5.2 + Math.min(3.2, fast * 0.12)); // [acrobacia] rápido = câmera recua
     if (c && !G.mouse.down && Math.abs(c.speed) > 3) G.camYaw += angleDiff(G.camYaw, c.yaw + Math.PI) * Math.min(1, dt * 2.5);
     const pitch = G.camPitch + (c ? 0.12 : 0);
     const off = new THREE.Vector3(Math.sin(G.camYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(G.camYaw) * Math.cos(pitch));
@@ -253,7 +339,7 @@ export class Player {
     let d = dist; const blocked = rayBlock(target, off, dist + 0.5); if (blocked < d + 0.5) d = Math.max(1.2, blocked - 0.6);
     const want = target.clone().add(sideV).addScaledVector(off, d);
     want.y = Math.max(want.y, 0.6, terrainH(want.x, want.z) + 0.8, WATER_Y + 0.5);
-    cam.position.lerp(want, Math.min(1, dt * (c ? 8 : 14)));
+    cam.position.lerp(want, 1 - Math.exp(-dt * (c ? 8 : G.mouse.right ? 30 : 16))); // [melhorias] igual em qualquer FPS; mirando, a câmera gruda
     if (IB) { // dentro de casa/loja: câmera presa entre as paredes e abaixo do teto
       cam.position.x = Math.min(IB.x1, Math.max(IB.x0, cam.position.x));
       cam.position.z = Math.min(IB.z1, Math.max(IB.z0, cam.position.z));
@@ -264,8 +350,10 @@ export class Player {
     if (G.shake > 0 && G.settings?.tremerTela === false) G.shake = 0;
     if (G.shake > 0) { cam.position.x += rand(-1, 1) * G.shake * 0.5; cam.position.y += rand(-1, 1) * G.shake * 0.4; G.shake = Math.max(0, G.shake - dt * 1.8); }
     cam.lookAt(look);
+    // [acrobacia] câmera inclina um pouco para dentro da curva (carro/moto) e mais no drift
+    if (c && !c.heli && c.speed) cam.rotateZ(-(c.steer || 0) * Math.min(1, Math.abs(c.speed) / 35) * 0.05 - (c.slip || 0) * 0.05);
     const baseFov = G.settings?.fov || 68;
-    const fovWant = c ? baseFov + 2 + Math.min(18, Math.abs(c.speed) * 0.35) : (G.mouse.right ? baseFov - 16 : baseFov);
+    const fovWant = c ? baseFov + 2 + Math.min(18, Math.abs(c.speed) * 0.35) : (G.mouse.right ? baseFov - 16 : baseFov + Math.min(16, fast * 0.45)); // [acrobacia] a pé: campo de visão abre com a velocidade
     cam.fov += (fovWant - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix();
   }
   updateFpCamera(dt) {

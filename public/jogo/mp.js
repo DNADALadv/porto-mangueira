@@ -31,6 +31,8 @@ function linkUI(btn, box, sfx) {
     btn.disabled = false;
   };
   fetch('/api/mp/status').then(r => r.json()).then(s => { if (s.url) show(s.url); }).catch(() => {});
+  // [battle boys] tela inicial minimalista: o link do online só aparece ao clicar em JOGAR COM AMIGO
+  if (sfx === '') { box.hidden = true; btn.textContent = 'JOGAR COM AMIGO'; btn.onclick = () => { box.hidden = !box.hidden; }; }
 }
 if (document.readyState === 'loading') addEventListener('DOMContentLoaded', setupLinkUI); else setupLinkUI();
 // ---------- conexão WebSocket (servidor em server/mp.js, caminho /ws) ----------
@@ -61,6 +63,9 @@ function removePeer(id) {
 // guarda os estados recebidos com a hora de chegada (desenha 120 ms atrás, sempre entre dois estados = movimento liso)
 function pushState(p, st) {
   const t = performance.now(); p.buf.push({ t, st }); if (p.buf.length > 20) p.buf.shift();
+  // [melhorias] atraso de interpolação que se adapta à conexão: mede o intervalo entre pacotes e a variação
+  if (p.lastT) { const ia = t - p.lastT; p.ia = p.ia ? p.ia + (ia - p.ia) * 0.1 : ia; p.jit = (p.jit || 0) + (Math.abs(ia - p.ia) - (p.jit || 0)) * 0.1; p.delay = Math.max(90, Math.min(350, p.ia * 1.5 + p.jit * 3)); }
+  p.lastT = t;
   p.tgt = st; if (!p.seen) { p.seen = true; p.pos.set(st.x, st.y, st.z); p.yaw = st.yaw; }
 }
 function setVehicle(p, type, st) {
@@ -146,7 +151,7 @@ export function updateOnline(dt) {
   // ---- manda o meu estado (15x por segundo; só se mudou, ou de vez em quando) ----
   sendT -= dt;
   if (sendT <= 0 && net.connected) {
-    sendT = 1 / 15;
+    sendT = 1 / 20; // [melhorias] 20x por segundo (antes 15)
     const P = G.player, c = P.inCar || P.ride;
     const st = {
       x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2),
@@ -164,9 +169,14 @@ export function updateOnline(dt) {
     const k = Math.min(1, dt * 12);
     const before = p.pos.clone();
     // interpolação: desenha 120 ms no passado, entre os dois estados que cercam esse instante
-    const rt = performance.now() - 120, B = p.buf; let a = null, b = null;
+    const rt = performance.now() - (p.delay || 120), B = p.buf; let a = null, b = null;
     for (let n = B.length - 1; n > 0; n--) if (B[n - 1].t <= rt) { a = B[n - 1]; b = B[n]; break; }
     if (a && b && b.t > a.t && rt <= b.t) { const u = (rt - a.t) / (b.t - a.t); _f.set(a.st.x + (b.st.x - a.st.x) * u, a.st.y + (b.st.y - a.st.y) * u, a.st.z + (b.st.z - a.st.z) * u); }
+    else if (B.length >= 2 && rt > B[B.length - 1].t) { // [melhorias] pacote atrasou: continua o movimento por até 150 ms em vez de parar e dar tranco
+      const l = B[B.length - 1], q = B[B.length - 2], span = l.t - q.t;
+      const u = span > 0 ? Math.min(rt - l.t, 150) / span : 0;
+      _f.set(l.st.x + (l.st.x - q.st.x) * u, l.st.y + (l.st.y - q.st.y) * u, l.st.z + (l.st.z - q.st.z) * u);
+    }
     else _f.set(st.x, st.y, st.z);
     if (p.pos.distanceTo(_f) > 40) p.pos.copy(_f); else p.pos.lerp(_f, Math.min(1, dt * 20));
     const moved = Math.hypot(p.pos.x - before.x, p.pos.z - before.z) / Math.max(dt, 1e-3);

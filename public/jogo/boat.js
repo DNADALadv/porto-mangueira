@@ -70,16 +70,19 @@ export class Boat {
     this.yaw += this.steer * clamp(Math.abs(this.speed) / 6, 0, 1) * Math.sign(this.speed || 1) * 1.2 * dt;
     const f = this.forward, next = this.pos.clone().addScaledVector(f, this.speed * dt);
     // raso: encalha (não sobe na areia)
-    if (WATER_Y - terrainH(next.x, next.z) < 0.7) { this.speed *= -0.2; if (Math.abs(this.speed) > 2 && pilot) G.shake = Math.max(G.shake, 0.2); }
-    else this.pos.copy(next);
-    this.pos.x = clamp(this.pos.x, -2400, 2400); this.pos.z = clamp(this.pos.z, HALF + 20, HALF + 880);
+    // [battle] encalha na areia de verdade: sobe na praia perdendo velocidade e fica parada lá (dá para descer)
+    const dNext = WATER_Y - terrainH(next.x, next.z);
+    if (dNext < -0.6) { this.speed *= -0.15; if (Math.abs(this.speed) > 2 && pilot) G.shake = Math.max(G.shake, 0.25); }
+    else { this.pos.copy(next); if (dNext < 0.7) { this.speed *= 1 - Math.min(1, dt * (dNext < 0.2 ? 4.5 : 1.8)); if (Math.abs(this.speed) > 4 && Math.random() < 0.3) G.spawnWater?.(this.pos.x, this.pos.z); } }
+    this.pos.x = clamp(this.pos.x, -2400, 2400); this.pos.z = clamp(this.pos.z, HALF + 8, HALF + 880);
     // batida em outro barco
     for (const o of G.cars) { if (o === this || !o.boat || o.wreck) continue; const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz); if (d < 5 && d > 0.01) { this.pos.x += dx / d * (5 - d) * 0.5; this.pos.z += dz / d * (5 - d) * 0.5; if (Math.abs(this.speed) > 12) { this.damage(Math.abs(this.speed) * 2); o.damage(Math.abs(this.speed) * 2); sfx.crash?.(this.pos); } this.speed *= 0.5; } }
     // atropela quem está nadando
     if (Math.abs(this.speed) > 6) for (const a of G.actors) if (!a.dead && Math.hypot(a.pos.x - this.pos.x, a.pos.z - this.pos.z) < 3) a.damage(Math.abs(this.speed) * 4, pilot ? G.player : this);
     // balanço na onda + nariz levanta com velocidade
     const sp = Math.abs(this.speed) / this.T.max;
-    this.pos.y = WATER_Y - 0.55 + Math.sin(this.t * 1.7) * 0.08 * (1 - sp * 0.5) + sp * 0.25;
+    const ground = terrainH(this.pos.x, this.pos.z), beached = WATER_Y - ground < 0.7;
+    this.pos.y = beached ? Math.max(ground + 0.05, WATER_Y - 0.55) : WATER_Y - 0.55 + Math.sin(this.t * 1.7) * 0.08 * (1 - sp * 0.5) + sp * 0.25;
     const pitch = sp * 0.16 + Math.sin(this.t * 1.3) * 0.03, roll = Math.sin(this.t * 1.1) * 0.04 - this.steer * sp * 0.18;
     m.position.copy(this.pos); m.rotation.order = 'YXZ'; m.rotation.set(-pitch, this.yaw, roll);
     U.wheel.rotation.z = -this.steer * 1.5;

@@ -1,6 +1,7 @@
 // Modelos 3D realistas: pessoas (Soldier.glb com animações) e carros (ferrari.glb com materiais agrupados).
 import { G, THREE, ASSETS, SkeletonUtils, mergeGeometries } from './engine.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildHeroi, temHeroi } from './heroi.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -117,13 +118,17 @@ function retargetToDaz() {
 const GIRL_HIDE = /EyeMoisture|Cornea|Teeth|Mouth|EyeSocket|Toenails|Tear/i;
 function buildGirl(tint) {
   const g = ASSETS.gltf.m_garota;
+  // [otimizacao] o cabelo vinha com ~12 mil triângulos por pessoa (mais que o corpo inteiro do jogador): reduz uma vez no modelo original
+  if (!g._leve) { g._leve = true; g.scene.traverse(o => { if (o.isSkinnedMesh && /hair/i.test(o.name + ' ' + (o.material?.name || ''))) { const n = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; if (n > 3000) try { o.geometry = simplify(o.geometry, 2500 / n, 0.02); } catch (e) { console.warn('cabelo', e); } } }); }
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const model = SkeletonUtils.clone(g.scene);
   const dress = new THREE.Color(tint || 0xffffff);
   model.traverse(o => {
     if (!o.isMesh) return;
     if (GIRL_HIDE.test(o.material?.name || '')) { o.visible = false; return; }
-    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    o.castShadow = true; o.receiveShadow = true;
+    // [otimizacao] antes nunca saía do desenho (frustumCulled = false): agora some quando está fora da tela
+    o.frustumCulled = true; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.isSkinnedMesh) { o.computeBoundingSphere?.(); if (o.boundingSphere) o.boundingSphere.radius *= 1.6; }
     if (/FABRIC|Dress/i.test(o.material?.name || '') && tint && tint !== 0xffffff) o.material = tinted(o.material, dress.getHex());
   });
   // os ossos vêm em centímetros fora do nó com escala 0,01: mede a altura pelo esqueleto (pé → cabeça)
@@ -143,7 +148,8 @@ function buildGirl(tint) {
 }
 export function hasRobot() { return !!ASSETS.gltf.m_robo; }
 export function buildGltfHuman(tint = 0xffffff, variant = 'soldier') {
-  if (variant === 'robo' && ASSETS.gltf.m_robo) return buildRobot();
+  if (variant === 'heroi' && temHeroi()) { try { return buildHeroi(HAND_ROLL, HAND_OFF); } catch (e) { console.warn('heroi', e); } } // [personagem]
+  if ((variant === 'robo' || variant === 'heroi') && ASSETS.gltf.m_robo) return buildRobot();
   if (variant === 'garota' && ASSETS.gltf.m_garota) { try { return buildGirl(tint); } catch (e) { console.warn('garota', e); } }
   const female = variant === 'michelle' && ASSETS.gltf.michelle;
   const g = female ? ASSETS.gltf.michelle : ASSETS.gltf.soldier;
@@ -239,7 +245,7 @@ export function buildMonster(kind) {
   if (kind === 'fantasma') inner.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.82; o.material.emissive = new THREE.Color(0x6fd0ff); o.material.emissiveIntensity = 0.25; o.castShadow = false; } });
   return { root, body, inner, parts: { legs: [] }, height: MONSTERS[kind].h, biped: false, monster: kind };
 }
-export const MONSTER_YAW = {};
+export const MONSTER_YAW = { esqueleto: Math.PI / 2 }; // o modelo do esqueleto vem virado de lado
 // balanço ao andar, bote no ataque, flutuação do fantasma
 export function animateMonster(m, phase, move, attacking, t) {
   const M = MONSTERS[m.monster] || {}, b = m.body, a = attacking ? 1 : 0;
@@ -254,19 +260,31 @@ export function animateMonster(m, phase, move, attacking, t) {
   b.rotation.x = 0.08 * move + a * (0.35 + Math.sin(t * 20) * 0.05);
   b.position.z = a * 0.35;
 }
+// toca uma animação específica (ex.: 'Drive' com as mãos no volante, 'Swim' nadando); devolve false se o modelo não tiver
+export function playClip(m, name, fade = 0.3, speed = 1) {
+  const to = m?.actions?.[name]; if (!to) return false;
+  if (m.current !== name) { const from = m.actions[m.current]; to.reset().setEffectiveWeight(1).fadeIn(fade).play(); from?.fadeOut(fade); m.current = name; }
+  to.timeScale = speed; m.mixer.update(G.dt || 0.016);
+  return true;
+}
 export function animateGltfHuman(m, move, zombie) {
   const want = move < 0.05 ? 'Idle' : (move < 0.65 || zombie) ? 'Walk' : 'Run';
   if (want !== m.current && m.actions[want]) {
     const from = m.actions[m.current], to = m.actions[want];
-    to.reset().fadeIn(0.2).play(); from?.fadeOut(0.2);
+    // [fluidez2] troca andar<->correr no mesmo ponto do passo (o pé não "pula") e mistura mais longa
+    to.reset();
+    if (from && want !== 'Idle' && m.current !== 'Idle') to.time = (from.time / from.getClip().duration) * to.getClip().duration;
+    to.setEffectiveWeight(1).fadeIn(want === 'Idle' ? 0.3 : 0.25).play(); from?.fadeOut(want === 'Idle' ? 0.3 : 0.25);
     m.current = want;
   }
   const a = m.actions[m.current];
-  if (a) a.timeScale = zombie ? 0.55 : m.current === 'Walk' ? Math.max(0.6, move * 1.6) : m.current === 'Run' ? Math.max(0.8, move) : 1;
+  const ts = zombie ? 0.55 : m.current === 'Walk' ? Math.max(0.6, move * 1.6) : m.current === 'Run' ? Math.max(0.8, move) : 1;
+  m.ts = m.ts == null ? ts : m.ts + (ts - m.ts) * Math.min(1, (G.dt || 0.016) * 8); // [fluidez2] ritmo do passo muda aos poucos
+  if (a) a.timeScale = m.ts;
   // longe da câmera a animação atualiza menos vezes (economiza CPU com muita gente na rua)
   m.animAcc = (m.animAcc || 0) + (G.dt || 0.016);
   const d = G.camera ? m.root.position.distanceTo(G.camera.position) : 0;
-  const every = d > 90 ? 0.12 : d > 45 ? 0.06 : 0;
+  const every = d > 130 ? 0.066 : d > 70 ? 0.033 : 0; // [fluidez2] antes 8-16 quadros/s a partir de 45 m: parecia "travado"
   if (m.animAcc >= every) { m.mixer.update(m.animAcc); m.animAcc = 0; }
 }
 

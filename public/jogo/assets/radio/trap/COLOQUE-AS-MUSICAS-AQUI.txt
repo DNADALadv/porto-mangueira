@@ -1,0 +1,6 @@
+Estação TRAP DA QUEBRADA (trap e rap nacional)
+
+Copie para esta pasta os arquivos de música (MP3, OGG ou M4A) que você quer ouvir nesta rádio.
+O jogo embaralha e toca todas. O nome do arquivo aparece na tela (ex.: 'Artista - Música.mp3').
+Use músicas que você comprou ou que têm licença livre. Enquanto a pasta estiver vazia, a estação toca batidas instrumentais geradas pelo jogo.
+Depois de copiar, recarregue o jogo (F5).

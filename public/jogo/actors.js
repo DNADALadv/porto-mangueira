@@ -1,6 +1,6 @@
 // Pessoas e bichos: modelos em blocos, animação, inteligência (pedestres, gangue, polícia, zumbis, onças, jacarés, dinossauro, chefão).
 import { G, THREE, rand, randInt, pick, clamp, angleDiff, makeLabel, sfx, spawnParticle, short } from './engine.js';
-import { collideCircle, randomSidewalkPoint, rayBlock } from './world.js';
+import { collideCircle, randomSidewalkPoint, rayBlock, terrainH } from './world.js';
 import { shoot } from './weapons.js';
 import { hasHumanModel, buildGltfHuman, animateGltfHuman, setHeldWeapon, aimGltfHuman, buildMonster, animateMonster, hasMonster } from './models.js';
 
@@ -97,7 +97,7 @@ export const KINDS = {
   onca:    { hp: 90, speed: 4, run: 9.5, radius: 0.8, hostile: true, melee: 15, reach: 2.2, reward: 80 },
   jacare:  { hp: 140, speed: 2, run: 5.5, radius: 0.9, hostile: true, melee: 22, reach: 2.8, reward: 100 },
   dino:    { hp: 900, speed: 3, run: 7.5, radius: 1.6, hostile: true, melee: 35, reach: 4.2, reward: 600, scale: 1.4, carSmash: true },
-  fantasma:  { hp: 80, speed: 3.5, run: 7.5, radius: 0.6, hostile: true, melee: 14, reach: 1.9, reward: 90, monster: true },
+  fantasma:  { hp: 80, speed: 2.4, run: 4.4, radius: 0.6, hostile: true, melee: 7, reach: 1.9, reward: 90, monster: true }, // [fantasma] mais lento e mais fraco (antes 3.5/7.5 e 14)
   esqueleto: { hp: 75, speed: 3, run: 6.8, radius: 0.5, hostile: true, melee: 15, reach: 1.9, reward: 80, monster: true },
   zumbi3d:   { hp: 110, speed: 2, run: 4.6, radius: 0.55, hostile: true, melee: 18, reach: 1.9, reward: 90, monster: true, model: 'zumbi' },
   alien:     { hp: 150, speed: 3.5, run: 8.5, radius: 0.7, hostile: true, melee: 22, reach: 2.3, reward: 150, monster: true },
@@ -198,7 +198,8 @@ export class Actor {
       } else {
         speed = d > this.K.reach ? this.K.run : 0;
         this.meleeCd -= dt;
-        if (d <= this.K.reach + (P.inCar ? 1.5 : 0) && this.meleeCd <= 0) {
+        const dy = Math.abs((P.inCar ? P.inCar.pos.y : P.pos.y) - this.pos.y); // [fantasma] só acerta na mesma altura (antes acertava do chão quem estava no telhado)
+        if (d <= this.K.reach + (P.inCar ? 1.5 : 0) && dy < 2.2 && this.meleeCd <= 0) {
           this.meleeCd = this.K.boss ? 1.4 : this.K.monster ? 1.5 : 0.9; this.attacking = 0.4;
           if (P.inCar) { P.inCar.damage(this.K.melee * (this.K.carSmash ? 3 : 1), this); if (this.K.carSmash) { P.inCar.vel?.set?.(dx / d * 25, 0, dz / d * 25); P.inCar.speed = -P.inCar.speed; G.shake = 0.8; } }
           else P.damage(this.K.melee, this);
@@ -238,12 +239,23 @@ export class Actor {
         if (this.kind === 'civil' && (this.nextStop -= dt) <= 0) { this.state = 'pause'; this.stopT = rand(2, 7); }
       }
     } else { speed = 0; }
+    // [fluidez2] ninguém sai do zero para a corrida (nem para de uma vez): acelera e freia como gente
+    this.vs ??= 0; this.vs += (speed - this.vs) * (1 - Math.exp(-dt * (Math.abs(speed) > Math.abs(this.vs) ? 5 : 8)));
+    if (Math.abs(this.vs) < 0.01 && speed === 0) this.vs = 0;
+    speed = this.vs;
     // movimento + colisão
     this.pos.x += Math.sin(this.yaw) * speed * dt; this.pos.z += Math.cos(this.yaw) * speed * dt;
     const hit = this.kind === 'fantasma' ? null : collideCircle(this.pos, this.radius);
     if (hit && this.kind === 'civil' && this.state !== 'flee') this.goal = null;
     this.phase += dt * (Math.abs(speed) * 1.6 + 0.0001);
     this.attacking = Math.max(0, (this.attacking || 0) - dt);
+    // [fantasma] altura: todo mundo acompanha o terreno (antes ficavam enterrados nos morros e na mata, invisíveis);
+    // o fantasma voa até a altura do jogador quando está caçando (aparece no telhado em vez de atacar de dentro do prédio)
+    const chao = Math.max(terrainH(this.pos.x, this.pos.z), G.pisoTopo?.(this.pos.x, this.pos.z) || 0); // [chao] em cima da calçada/grama
+    if (this.kind === 'fantasma') {
+      const alvoY = this.hostile && !G.interior && d < 60 ? Math.max(chao, (P.inCar ? P.inCar.pos.y : P.pos.y)) : chao;
+      const dyF = alvoY - this.pos.y; this.pos.y += Math.sign(dyF) * Math.min(Math.abs(dyF), 3.2 * dt);
+    } else this.pos.y = chao;
     m.root.position.copy(this.pos); m.root.rotation.y = this.yaw;
     if (this.umbrella) { const on = G.raining && this.state !== 'flee' && this.state !== 'dodge'; if (this.umbrella.visible !== on) this.umbrella.visible = on; if (on) this.umbrella.rotation.z = Math.sin(this.phase * 0.5) * 0.05; }
     if (this.phone) this.phone.visible = this.state === 'pause' && !G.raining;

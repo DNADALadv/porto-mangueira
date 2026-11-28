@@ -5,9 +5,30 @@ import { collideCircle, HALF, hitProps, terrainH, WATER_Y, ROAD, STEP } from './
 import { explode } from './weapons.js';
 import { spawnActor } from './actors.js';
 import { hasCarModel, buildGltfCar, hasKenney, buildKenneyCar, hasSf, buildSfCar } from './models.js';
+import { addMoney } from './hud.js';
+import { buildFastback, buildFastbackGlb, temFastbackGlb } from './fastback.js';
+
+// [manobras] contador na tela para drift e empinada (aparece só durante a manobra)
+let manEl = null;
+function manobra(txt) {
+  if (!manEl) { manEl = document.createElement('div'); manEl.id = 'manobra'; manEl.style.cssText = 'position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:12;pointer-events:none;font:800 22px/1 "Segoe UI",Arial;letter-spacing:.18em;color:#fff;text-shadow:0 2px 6px #000;opacity:0;transition:opacity .25s'; document.body.appendChild(manEl); }
+  if (txt) manEl.textContent = txt;
+  manEl.style.opacity = txt ? 1 : 0;
+}
+// recompensa ao terminar a manobra: quanto mais tempo, mais dinheiro (e recorde da sessão)
+const REC = { drift: 0, empinada: 0 };
+function fimManobra(tipo, t, extra = '') {
+  manobra('');
+  if (t < 1.5) return;
+  const cash = Math.round(t * t * (tipo === 'drift' ? 6 : 9));
+  const rec = t > REC[tipo]; if (rec) REC[tipo] = t;
+  addMoney(cash, (tipo === 'drift' ? 'drift ' : 'empinada ') + t.toFixed(1) + 's');
+  G.feed?.(`${tipo === 'drift' ? '💨 DRIFT' : '🏍️ EMPINADA'} ${t.toFixed(1)} s${extra} → +R$ ${cash}${rec ? ' • RECORDE!' : ''}`, 'help');
+}
 
 export const CAR_TYPES = {
   popular:   { w: 2.0, l: 4.2, h: 1.45, max: 34, accel: 15, hp: 320, colors: [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x7f8c8d, 0x8e44ad, 0x1c1c1c, 0xb8bcc2, 0x7a1f1f], kenney: ['sedan', 'sedan', 'hatchback-sports'], sf: ['fairheaven', 'negotiator', 'kiri', 'riverside', 'wagon'] },
+  fastback:  { w: 1.95, l: 4.45, h: 1.6, max: 64, accel: 33, hp: 360, colors: [0x0a0a0b], fastback: true, name: 'Fastback' }, // [fastback] SUV-cupê esportivo preto e muito rápido (o mais veloz da cidade)
   cupe:      { w: 2.0, l: 4.4, h: 1.3, max: 46, accel: 22, hp: 300, colors: [0xd81f2a, 0x111111, 0xf2f2f2, 0x1f5fd8, 0xf2b705], kenney: ['sedan-sports'], sf: ['phoenix'] },
   suv:       { w: 2.2, l: 4.8, h: 1.9, max: 36, accel: 16, hp: 420, colors: [0x1c1c1c, 0xf2f2f2, 0x3d4a5c, 0x6b6f75, 0x5a2a1a, 0x23462e], kenney: ['suv', 'suv-luxury'], sf: ['suv'] },
   van:       { w: 2.2, l: 5.2, h: 2.3, max: 30, accel: 12, hp: 450, colors: [0xf2f2f2, 0xd8d8d0, 0x2e86c1, 0x8a8f96], kenney: ['van'], sf: ['van'] },
@@ -111,6 +132,7 @@ function buildBus(T, color, line = '01 CENTRO') {
 function buildCar(T, color, opts = {}) {
   if (T.bike) return buildBike(T, color);
   if (T.bus) return buildBus(T, color, opts.line);
+  if (T.fastback) { if (temFastbackGlb()) try { return buildFastbackGlb(T); } catch (e) { console.warn('fastback.glb', e); } return buildFastback(T, color); }
   if (T.sf) { const k = opts.model || pick(T.sf); if (hasSf(k)) return buildSfCar(k, T, color); }
   // modelos da Kenney desligados (visual infantil); só voltam se ligar USE_KENNEY
   if (USE_KENNEY && T.kenney) { const k = opts.model || pick(T.kenney); if (hasKenney(k)) return buildKenneyCar(k, T, color); }
@@ -269,8 +291,7 @@ export class Car {
     }
     if (this.wreck) {
       this.wreckT += dt;
-      if (Math.random() < dt * 8) spawnParticle({ pos: this.pos.clone().setY(1.5), vel: new THREE.Vector3(rand(-.5, .5), rand(2, 4), rand(-.5, .5)), color: 0x333333, size: 0.6, life: 2, grow: 3, emissive: false });
-      if (this.wreckT < 6 && Math.random() < dt * 10) spawnParticle({ pos: this.pos.clone().setY(1.2), vel: new THREE.Vector3(rand(-.5, .5), rand(1, 3), rand(-.5, .5)), color: 0xff7a1a, size: 0.4, life: 0.5, grow: 1.5 });
+      // [melhorias] fumaça e fogo da carcaça: agora em melhorias/carros.js
       return;
     }
     // ---- controle ----
@@ -280,6 +301,7 @@ export class Car {
       throttle = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
       steer = (k.KeyA || k.ArrowLeft ? 1 : 0) - (k.KeyD || k.ArrowRight ? 1 : 0);
       brake = !!k.Space;
+      this.ctrlHeld = !!(k.ControlLeft || k.ControlRight); // [battle] Ctrl = empinar a moto (grau); Tab abre a roda de armas
     } else if (this.chase && !G.player.dead) {
       // polícia persegue o jogador
       const tgt = G.player.inCar ? G.player.inCar.pos : G.player.pos;
@@ -325,13 +347,41 @@ export class Car {
     if (throttle > 0) this.speed += T.accel * throttle * dt * (this.speed < 0 ? 2.5 : 1);
     else if (throttle < 0) this.speed += T.accel * throttle * dt * (this.speed > 0 ? 2.5 : 0.6);
     else this.speed *= 1 - 0.6 * dt;
-    if (brake) this.speed *= 1 - 3 * dt;
+    // [manobras] Espaço: rápido = DRIFT (a traseira escorrega e o carro desliza de lado); devagar = freio de mão
+    const mine = this.driver === 'player';
+    const canDrift = mine && !T.tank && !T.bus && Math.abs(this.speed) > 11;
+    const drifting = canDrift && brake;
+    if (brake && !drifting) this.speed *= 1 - 3 * dt;
+    if (drifting) this.speed *= 1 - 0.3 * dt; // no drift perde pouca velocidade (dá para acelerar e manter)
     this.speed = clamp(this.speed, -max * 0.35, max);
-    const grip = brake ? 2.6 : 1.9;
+    // [manobras] empinada da moto (Ctrl): sobe a frente, vira menos e ganha um pouco de aceleração
+    if (T.bike && mine) {
+      const want = this.ctrlHeld && this.speed > 4 && !this.air ? 0.5 + (throttle > 0 ? 0.14 : 0) + Math.sin(G.t * 2.7) * 0.05 : 0;
+      this.wheelie = (this.wheelie || 0) + (want - (this.wheelie || 0)) * (1 - Math.exp(-dt * (want > (this.wheelie || 0) ? 3.5 : 6)));
+      if (this.wheelie < 0.003 && !want) this.wheelie = 0;
+      if (this.wheelie > 0.3) { this.wheelieT = (this.wheelieT || 0) + dt; this.speed += throttle > 0 ? 2.5 * dt : 0; manobra(`EMPINANDO  ${this.wheelieT.toFixed(1)} s`); }
+      else if (this.wheelieT) { fimManobra('empinada', this.wheelieT); this.wheelieT = 0; }
+      steer *= 1 - 0.65 * Math.min(1, this.wheelie / 0.5);
+    } else if (this.wheelie) this.wheelie = 0;
+    const grip = drifting ? 2.6 * (T.bike ? 1.15 : 1.55) : brake ? 2.6 : 1.9;
     this.steer += (steer - this.steer) * Math.min(1, dt * 8);
     this.yaw += this.steer * clamp(this.speed / 9, -1, 1) * grip * dt;
     const f = this.forward;
-    this.pos.addScaledVector(f, this.speed * dt);
+    // [manobras] direção em que o carro realmente anda: segue o bico com atraso (grande no drift, mínimo no normal)
+    if (!mine || this.travel == null || Math.abs(this.speed) < 2) this.travel = this.yaw;
+    else this.travel += angleDiff(this.travel, this.yaw) * (1 - Math.exp(-dt * (drifting ? (T.bike ? 3.5 : 2.5) : 9)));
+    // derrapagem controlada: no máximo ~43° (carro) / ~23° (moto) entre o bico e a direção em que anda
+    const SLIPMAX = T.bike ? 0.4 : 0.75; let slip = angleDiff(this.travel, this.yaw);
+    if (Math.abs(slip) > SLIPMAX) { this.travel = this.yaw - Math.sign(slip) * SLIPMAX; slip = Math.sign(slip) * SLIPMAX; }
+    this.slip = slip;
+    if (Math.abs(slip) > 0.05) this.speed *= 1 - Math.abs(Math.sin(slip)) * 0.3 * dt; // deslizar de lado gasta velocidade
+    this.pos.x += Math.sin(this.travel) * this.speed * dt; this.pos.z += Math.cos(this.travel) * this.speed * dt;
+    if (!mine && (this.driftT || this.wheelieT)) { manobra(''); this.driftT = this.wheelieT = 0; } // saiu do veículo no meio da manobra
+    if (mine) {
+      // o drift continua na troca de lado (contra-esterço): só termina com 0,5 s sem derrapar, soltando o Espaço ou quase parando
+      if (drifting && Math.abs(slip) > 0.2) { this.driftT = (this.driftT || 0) + dt; this.driftOff = 0; this.driftMax = Math.max(this.driftMax || 0, Math.abs(slip)); manobra(`DRIFT  ${this.driftT.toFixed(1)} s`); }
+      else if (this.driftT && (!brake || Math.abs(this.speed) < 8 || (this.driftOff = (this.driftOff || 0) + dt) > 0.5)) { fimManobra('drift', this.driftT, ` • ${Math.round((this.driftMax || 0) * 57)}°`); this.driftT = 0; this.driftMax = 0; this.driftOff = 0; }
+    }
     // batida nos prédios (testa a frente e a traseira)
     let hit = null;
     for (const s of [this.T.l / 2 - 0.9, -(this.T.l / 2 - 0.9)]) {
@@ -365,6 +415,11 @@ export class Car {
       } else this.drowned = false;
       this.pos.y = Math.max(gh, this.drowned ? WATER_Y - this.T.h * 0.8 : gh);
     }
+    // [chao] subiu na calçada ou na grama: o carro sobe junto (antes as rodas afundavam 22-28 cm)
+    if (!this.drowned && G.pisoTopo) {
+      const piso = G.pisoTopo(this.pos.x, this.pos.z); this._piso = (this._piso || 0) + (piso - (this._piso || 0)) * Math.min(1, dt * 14);
+      if (this._piso > 0.004) this.pos.y = Math.max(this.pos.y, gh + this._piso); else if (this._piso) this._piso = 0;
+    }
     // derruba postes, hidrantes, lixeiras, bancos, semáforos e árvores
     if (Math.abs(this.speed) > 3 && this.driver !== 'npc') { const slow = hitProps(this.pos.clone().addScaledVector(f, this.T.l * 0.35), this.T.w * 0.7, this.speed, f, this.driver === 'player'); if (slow < 1) { this.speed *= slow; if (this.driver === 'player') G.shake = Math.max(G.shake, 0.2); } }
     // atropelar
@@ -374,7 +429,7 @@ export class Car {
       if (dd < this.T.l / 2 + a.radius) {
         const big = a.K.carSmash;
         a.damage(Math.abs(this.speed) * (big ? 2 : 7) * (this.T.tank ? 4 : 1), this.driver === 'player' ? G.player : this);
-        if (!big) { a.pos.addScaledVector(f, 3); } else { this.speed *= -0.4; this.damage(40, a); }
+        if (!big) { /* [melhorias] o ragdoll.js arremessa o corpo */ } else { this.speed *= -0.4; this.damage(40, a); }
       }
     }
     // atropelar o jogador a pé
@@ -393,24 +448,20 @@ export class Car {
       }
     }
     this.cooldown -= dt;
-    // fumaça do motor quando o carro está muito batido
-    const hpk = this.hp / this.maxHp;
-    if (hpk < 0.5 && Math.random() < dt * (hpk < 0.25 ? 14 : 6) && Math.hypot(this.pos.x - G.camera.position.x, this.pos.z - G.camera.position.z) < 120) {
-      const hood = this.pos.clone().addScaledVector(f, this.T.l * 0.35).setY(this.T.h * 0.8);
-      spawnParticle({ pos: hood, vel: new THREE.Vector3(rand(-.4, .4), rand(1.5, 3), rand(-.4, .4)).addScaledVector(f, -this.speed * 0.3), color: hpk < 0.25 ? 0x1c1c1c : 0x9a9a9a, size: 0.35, life: 1.6, grow: 2.2, emissive: false });
-      if (hpk < 0.15 && Math.random() < 0.3) spawnParticle({ pos: hood, vel: new THREE.Vector3(rand(-.3, .3), rand(1, 2), rand(-.3, .3)), color: 0xff7a1a, size: 0.25, life: 0.35, grow: 1 });
-    }
+    // [melhorias] fumaça do motor: agora em melhorias/carros.js
     // marcas de pneu e cantada de pneu em freada/curva forte
     if (!this.T.tank && this.driver === 'player') {
-      const skidding = (brake && Math.abs(this.speed) > 9) || (Math.abs(this.steer) > 0.65 && Math.abs(this.speed) > 16) || (throttle > 0 && this.speed > 0 && this.speed < 6 && G.keys.ShiftLeft);
+      const skidding = (brake && Math.abs(this.speed) > 9) || Math.abs(this.slip || 0) > 0.15 || (Math.abs(this.steer) > 0.65 && Math.abs(this.speed) > 16) || (throttle > 0 && this.speed > 0 && this.speed < 6 && G.keys.ShiftLeft);
       if (skidding) {
         const side = new THREE.Vector3(f.z, 0, -f.x);
         for (const sx of [-1, 1]) { const p = this.pos.clone().addScaledVector(f, -this.T.l * 0.32).addScaledVector(side, sx * this.T.w * 0.4); addSkid(p.x, p.z, this.yaw); }
         if ((this.skidSnd = (this.skidSnd || 0) - dt) <= 0) { this.skidSnd = 0.28; sfx.skid?.(); }
-        if (Math.random() < dt * 12) spawnParticle({ pos: this.pos.clone().addScaledVector(f, -this.T.l * 0.4).setY(0.3), vel: new THREE.Vector3(rand(-.5, .5), rand(0.3, 1), rand(-.5, .5)), color: 0xd0d0d0, size: 0.4, life: 1.2, grow: 2.5, emissive: false });
+        // [melhorias] fumaça de pneu: agora em melhorias/carros.js
       }
     }
-    m.position.set(this.pos.x, this.pos.y, this.pos.z); m.rotation.order = 'YXZ'; m.rotation.set(-(this.pitch || 0), this.yaw, this.roll || 0);
+    // [manobras] empinada: gira em volta da roda de trás (o centro sobe junto)
+    const wl = this.wheelie || 0, wr = T.l * 0.36;
+    m.position.set(this.pos.x, this.pos.y + (wl ? Math.sin(wl) * wr - (1 - Math.cos(wl)) * 0.3 : 0), this.pos.z); m.rotation.order = 'YXZ'; m.rotation.set(-(this.pitch || 0) - wl, this.yaw, this.roll || 0);
     m.userData.body.rotation.z = -this.steer * clamp(this.speed / max, -1, 1) * (T.bike ? 0.55 : T.bus ? 0.03 : 0.06);
     if (T.bike) { m.userData.rider.visible = this.driver === 'npc'; if (Math.abs(this.speed) < 1 && !this.driver) m.userData.body.rotation.z = 0.16; } // parada: apoiada no descanso
     m.userData.wheels.forEach((w, i) => { w.rotation.x += this.speed * dt / (T.bike ? 0.34 : 0.42); if (i < (T.bike ? 1 : 2)) w.rotation.y = this.steer * 0.4; });
