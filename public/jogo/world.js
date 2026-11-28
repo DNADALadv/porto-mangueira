@@ -785,7 +785,7 @@ export function buildWorld() {
   // ---------- atualização: noite, objetos perto, semáforos, água ----------
   let refreshT = 0;
   W.setNight = (n, sunDir) => {
-    for (const m of W.facadeMats) m.emissiveIntensity = n * 2.2;
+    for (const m of W.facadeMats) m.emissiveIntensity = n * 1.25; // [battle] janelas acesas sem virar prédio-lâmpada
     for (const m of W.signMats) m.emissiveIntensity = 0.2 + n * 1.6;
     W.bulbMat.color.setRGB(0.2 + n * 2.6, 0.19 + n * 2.1, 0.16 + n * 1.2);
     if (sunDir) W.water.material.uniforms.sunDirection.value.copy(sunDir);

@@ -87,8 +87,8 @@ export function initEngine(container) {
   // céu físico (espalhamento da luz) com nuvens
   const sky = new Sky(); sky.scale.setScalar(4000);
   const su = sky.material.uniforms;
-  su.turbidity.value = 2.2; su.rayleigh.value = 1.2; su.mieCoefficient.value = 0.0012; su.mieDirectionalG.value = 0.72; // menos clarão branco olhando para o sol
-  if (su.cloudCoverage) { su.cloudCoverage.value = 0.45; su.cloudDensity.value = 0.55; su.cloudScale.value = 0.00025; }
+  su.turbidity.value = 1.6; su.rayleigh.value = 1.9; su.mieCoefficient.value = 0.0008; su.mieDirectionalG.value = 0.72; // menos clarão branco olhando para o sol
+  if (su.cloudCoverage) { su.cloudCoverage.value = 0.52; su.cloudDensity.value = 0.7; su.cloudScale.value = 0.00022; su.cloudElevation.value = 0.55; } // [battle] mais nuvens e mais cheias
   scene.add(sky);
   // [noite] céu noturno azul-marinho (mais claro no horizonte, pelo brilho da cidade) com estrelas, em vez de preto total
   sky.material.uniforms.nightSky = { value: new THREE.Color(0, 0, 0) }; sky.material.uniforms.stars = { value: 0 };
@@ -201,7 +201,7 @@ export function render() {
 const sunDir = new THREE.Vector3(), _camDir = new THREE.Vector3();
 const dusk0 = h => clamp(1 - Math.abs(h) * 4, 0, 1);
 let envT = 0, lastEnvSun = -9;
-const FOG_DAY = new THREE.Color(0xb4cbe0), FOG_RAIN = new THREE.Color(0x8a949e), FOG_DUSK = new THREE.Color(0xe0a27a), FOG_NIGHT = new THREE.Color(0x0a0f1c);
+const FOG_DAY = new THREE.Color(0x9db8d8), FOG_RAIN = new THREE.Color(0x8a949e), FOG_DUSK = new THREE.Color(0xe0a27a), FOG_NIGHT = new THREE.Color(0x0a0f1c);
 const FOG_CITY = new THREE.Color(0x222c44), _moonSky = new THREE.Color(0.5, 0.62, 1.0), _cityGlow = new THREE.Color(0.42, 0.3, 0.2); // [noite] névoa com brilho da cidade
 export function updateSky(dt) {
   const S = G.settings || {};
@@ -216,8 +216,8 @@ export function updateSky(dt) {
   G.night = 1 - day; G.sunDir = sunDir;
   const su = G.sky.material.uniforms;
   su.sunPosition.value.copy(sunDir).multiplyScalar(450000);
-  su.rayleigh.value = G.raining ? 3.5 : 1.2; su.turbidity.value = G.raining ? 14 : 2.2;
-  if (su.cloudCoverage) su.cloudCoverage.value = G.raining ? 0.92 : 0.45;
+  su.rayleigh.value = G.raining ? 3.5 : 1.9 + dusk0(h) * 0.8; su.turbidity.value = G.raining ? 14 : 1.6 + dusk0(h) * 2.4; // [battle] céu azul profundo de dia, pôr do sol mais quente
+  if (su.cloudCoverage) su.cloudCoverage.value = G.raining ? 0.92 : 0.52;
   if (su.time) su.time.value = G.t;
   const rain = G.raining ? 0.35 : 1;
   G.sun.intensity = day * 4.6 * rain; G.sun.color.setHSL(0.09, 0.7, 0.5 + 0.45 * clamp(h * 2, 0, 1));
@@ -225,15 +225,15 @@ export function updateSky(dt) {
   const NK = { clara: 1, media: 0.55, original: 0 }[S.noite || 'clara'] ?? 1, nk = G.night * NK;
   G.nightLift = nk;
   // de noite o sol vira LUA: luz azulada que projeta sombras (não custa nada a mais, a sombra já existia)
-  if (nk > 0 && G.sun.intensity < nk * 1.3 * rain) { G.sun.intensity = nk * 1.3 * rain; G.sun.color.setRGB(0.62, 0.72, 1.0); }
-  G.hemi.intensity = G.interior ? 0.06 : 0.12 + day * 0.5 + nk * 0.55; // dentro de casa a luz do céu quase não entra
+  if (nk > 0 && G.sun.intensity < nk * 0.75 * rain) { G.sun.intensity = nk * 0.75 * rain; G.sun.color.setRGB(0.62, 0.72, 1.0); }
+  G.hemi.intensity = G.interior ? 0.06 : 0.1 + day * 0.5 + nk * 0.3; // [battle] noite com contraste (luar fraco, postes fazem as poças de luz) // dentro de casa a luz do céu quase não entra
   // céu azul de dia, laranja no fim da tarde; o chão rebate luz quente
   G.hemi.color.setRGB(0.62 + dusk0(h) * 0.35, 0.76 + dusk0(h) * 0.05, 1.0 - dusk0(h) * 0.35); G.hemi.groundColor.setRGB(0.36, 0.3, 0.22);
   if (nk > 0) { G.hemi.color.lerp(_moonSky, nk); G.hemi.groundColor.lerp(_cityGlow, nk); } // céu de luar e chão com reflexo laranja da iluminação pública
-  G.moon.intensity = G.night * (0.35 + 0.4 * NK);
+  G.moon.intensity = G.night * (0.2 + 0.22 * NK);
   G.sky.material.uniforms.nightSky?.value.setRGB(0.012, 0.022, 0.06).multiplyScalar(nk);
   if (G.sky.material.uniforms.stars) G.sky.material.uniforms.stars.value = nk * (G.raining ? 0.1 : 1);
-  G.renderer.toneMappingExposure = (0.36 + G.night * (0.3 + 0.22 * NK)) * (S.brilho || 1);
+  G.renderer.toneMappingExposure = (0.34 + G.night * (0.12 + 0.14 * NK)) * (S.brilho || 1); // [battle] noite escura de verdade (antes 2,4x o dia = tudo lavado), quem clareia é o luar e os postes
   const dusk = clamp(1 - Math.abs(h) * 5, 0, 1);
   G.scene.fog.color.copy(FOG_NIGHT).lerp(FOG_CITY, NK).lerp(G.raining ? FOG_RAIN : FOG_DAY, day).lerp(FOG_DUSK, dusk * 0.5 * rain);
   G.scene.fog.density = (G.raining ? 0.0032 : G.interior ? 0 : 0.00085 + (G.camera ? Math.min(0.0006, Math.max(0, 40 - G.camera.position.y) * 0.000015) : 0)) / (S.distancia || 1); // névoa mais leve: as montanhas aparecem
@@ -242,7 +242,7 @@ export function updateSky(dt) {
   if (G.camera && day > 0 && !G.interior) { G.camera.getWorldDirection(_camDir); deFrente = Math.pow(Math.max(0, _camDir.dot(sunDir)), 6) * day * (G.raining ? 0.3 : 1); }
   G.solDeFrente = (G.solDeFrente || 0) + (deFrente - (G.solDeFrente || 0)) * Math.min(1, dt * 2.5);
   G.renderer.toneMappingExposure *= 1 - 0.28 * G.solDeFrente;
-  if (G.bloom) { G.bloom._base ??= G.bloom.strength; G.bloom.strength = G.bloom._base * (1 - 0.55 * G.solDeFrente); }
+  if (G.bloom) { G.bloom._base ??= G.bloom.strength; G.bloom.strength = G.bloom._base * (1 - 0.55 * G.solDeFrente) * (0.2 + 0.8 * G.night); } // [battle] de dia o bloom só deixava tudo lavado; à noite faz os faróis/postes/neon brilharem
   if (G.bloom) G.bloom.threshold = G.interior ? 1.5 : 3.2 - 2.3 * G.night; // de dia só o que for MUITO forte brilha (senão o céu perto do sol estoura a tela)
   if (G.grade) { G.grade.uniforms.night.value = G.night; if (G.grade.uniforms.lift) G.grade.uniforms.lift.value = nk; G.grade.uniforms.warm.value = G.interior ? 0.4 : 1; }
   // a sombra acompanha o jogador
