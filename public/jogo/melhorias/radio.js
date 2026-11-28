@@ -1,4 +1,4 @@
-// RÁDIO DO CARRO — 5 estações, tecla T troca (1→2→3→4→5→desligado).
+// RÁDIO DO CARRO — 6 estações (BATTLE FM = músicas livres para a live), tecla T troca (1→2→3→4→5→desligado).
 // Ordem de prioridade de cada estação:
 //  1) as músicas da pasta assets/radio/<estação>/ (MP3, OGG ou M4A colocados por você);
 //  2) AO VIVO: rádios brasileiras reais do gênero, tocando pela internet (diretório público radio-browser.info);
@@ -6,6 +6,7 @@
 import { G } from '../engine.js';
 
 export const ESTACOES = [
+  { id: 'livre', nome: 'BATTLE FM', estilo: 'funk', cor: '#30d158', tags: [], livre: true }, // [battle] 15 músicas liberadas para live (Kevin MacLeod, CC BY 4.0) — não derruba a live por direitos autorais
   { id: 'funk', nome: 'PANCADÃO FM', estilo: 'funk', cor: '#ff2d55', tags: ['funk', 'funk carioca', 'baile funk', 'hits'] },
   { id: 'piseiro', nome: 'PISEIRO PRESSÃO', estilo: 'piseiro', cor: '#ffd60a', tags: ['piseiro', 'forró', 'forro', 'arrocha'] },
   { id: 'sertanejo', nome: 'SERTANEJO BRUTO', estilo: 'sertanejo', cor: '#ff9f0a', tags: ['sertanejo', 'sertanejo universitário'] },
@@ -58,7 +59,7 @@ function tocarArquivo(est, L) {
   el.onended = () => { L.i++; if (atual === est) tocarArquivo(est, L); };
   el.onerror = () => { L.i++; if (atual === est && L.i < L.arq.length * 2) tocarArquivo(est, L); };
   el.play().catch(() => {});
-  mostrar('📻 ' + est.nome, f.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), est.cor);
+  mostrar('📻 ' + est.nome, f.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) + (est.livre ? ' — Kevin MacLeod (CC BY 4.0)' : ''), est.cor);
 }
 
 // ---------- rádios reais ao vivo (diretório público radio-browser.info) ----------
