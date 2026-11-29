@@ -62,12 +62,19 @@ let forma = null; // { kind, group, mixer, cfg, seatY, size }
 // centraliza (pés no chão do grupo) e acha as costas (banco) com um raio de cima para baixo na linha do meio
 function ajustarPose(r, mixer) {
   mixer?.update(0.016); r.holder.updateMatrixWorld(true);
+  // de frente pela CABEÇA de verdade: a linha quadril -> cabeça aponta para +Z (antes girava pelo eixo mais comprido = as asas, e o dragão voava de lado)
+  const osso = re => { let o = null; r.inner.traverse(x => { if (!o && x.isBone && re.test(x.name)) o = x; }); return o; };
+  const cab = osso(/^head/i), qua = osso(/^pelvis/i);
+  if (cab && qua) { const v = cab.getWorldPosition(new V()).sub(qua.getWorldPosition(new V())); r.holder.rotation.y -= Math.atan2(v.x, v.z); r.holder.updateMatrixWorld(true); }
   const b = new THREE.Box3().setFromObject(r.holder, true), c = b.getCenter(new V());
   r.holder.position.x -= c.x; r.holder.position.z -= c.z; r.holder.position.y -= b.min.y;
   r.holder.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(r.holder, true), alto = b2.max.y, rc = new THREE.Raycaster();
   let seat = null;
-  for (const z of [0.12, 0.05, 0.2, 0, 0.28].map(f => f * (b2.max.z - b2.min.z))) {
+  // banco: em cima da coluna, na base do pescoço (raio de cima para baixo nesse ponto)
+  const base = osso(/^spine_0?7/i) || osso(/^neck_0?1/i);
+  if (base) { const bp = base.getWorldPosition(new V()); rc.set(new V(bp.x, alto + 5, bp.z), new V(0, -1, 0)); const h = rc.intersectObject(r.holder, true).find(x => x.object.isMesh); seat = h ? h.point.clone() : bp.clone().add(new V(0, 0.4, 0)); }
+  if (!seat) for (const z of [0.12, 0.05, 0.2, 0, 0.28].map(f => f * (b2.max.z - b2.min.z))) {
     rc.set(new V(0, alto + 5, z), new V(0, -1, 0));
     const h = rc.intersectObject(r.holder, true).find(x => x.object.isMesh);
     if (h && h.point.y < alto * 0.85) { seat = h.point.clone(); break; }
@@ -89,7 +96,7 @@ G.formaDragao = kind => {
   if (P?.model) { P.model.root.visible = !G.fp; if (P.model._base != null) P.model.root.scale.setScalar(P.model._base); }
   if (!kind) return;
   forma = montarForma(kind);
-  if (forma) G.camExtra = forma.cfg.rider ? 10 : forma.cfg.humano ? 1.5 : 8;
+  if (forma) G.camExtra = forma.cfg.rider ? 6 : forma.cfg.humano ? 1.5 : 8;
 };
 const _q = new THREE.Quaternion();
 G.posFormaDragao = (P, dt) => {

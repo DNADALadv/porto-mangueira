@@ -183,7 +183,7 @@ function flyUpdate(P, dt) {
   m.root.position.copy(P.pos); m.root.position.y += 1.0; m.body.position.y = -1.0;
   m.root.rotation.set(P.pitchF, P.yaw, P.bankF);
   if (m.parts?.gun) m.parts.gun.visible = false;
-  if (!(sp > 7 && playClip(m, 'Fly', 0.35)) && !playClip(m, 'Hover', 0.35)) playClip(m, 'Jump', 0.35);
+  if (H.skin !== 'montaria' && !(sp > 7 && playClip(m, 'Fly', 0.35)) && !playClip(m, 'Hover', 0.35)) playClip(m, 'Jump', 0.35); // montado: a pose é a de sentado (herois.js)
   capeStep(m, sp, s);
   // rastro de vento na supervelocidade
   windLoop(clamp(sp / 70, 0, 1));
