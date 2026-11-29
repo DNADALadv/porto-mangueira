@@ -111,14 +111,14 @@ function setHero(on, skin = 'trovao') {
   G.formaDragao?.(on && skin !== 'trovao' ? skin : null); // nemesis / fogo / montaria: o corpo vira dragão (herois.js)
   if (!on) { stopFly(P); endSwing(P); stopBeam(P); G.pararFogo?.(); }
   if (on && skin !== 'trovao') startFly(P);
-  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia' : 'aperte U para escolher um herói', on ? '#18c6d8' : '#aaa');
+  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia • Shift+U troca a skin' : 'U vira herói de novo • 4 invoca o dragão', on ? '#18c6d8' : '#aaa');
   burst(0.6, 1800, 0.25, 'highpass', 6000);
 }
 G.setHero = setHero;
 addEventListener('keydown', e => {
   if (!G.started || G.paused || G.shopOpen || G.mapOpen || e.repeat) return;
   const P = G.player; if (!P || P.dead) return;
-  if (e.code === 'KeyU' && !P.inCar) { if (G.menuHeroi) G.menuHeroi(); else setHero(!H.on); } // [battle] U abre a escolha de skin
+  if (e.code === 'KeyU' && !P.inCar && H.skin !== 'montaria') { if (e.shiftKey && G.menuHeroi) G.menuHeroi(); else if (H.on) setHero(false); else setHero(true, 'trovao'); } // [battle] U = vira o herói TROVÃO na hora • Shift+U = escolher outra skin
   if (e.code === 'Space' && H.on && !P.inCar && !G.interior) {
     const now = performance.now();
     if (now - (H.lastSpace || 0) < 320) { H.lastSpace = 0; if (P.flying) stopFly(P, true); else startFly(P); }

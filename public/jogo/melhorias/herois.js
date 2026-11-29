@@ -37,7 +37,7 @@ function abrirMenu() {
 #menuHeroi .card kbd{display:inline-block;margin-top:12px;padding:2px 10px;border-radius:6px;background:rgba(255,255,255,.15);font:700 13px Consolas}#menuHeroi .bt{margin-top:22px;display:flex;gap:12px;justify-content:center}#menuHeroi button{padding:10px 20px;border-radius:10px;border:0;font:800 15px "Segoe UI";cursor:pointer;background:#333;color:#fff}#menuHeroi button.n{background:#8a1c1c}`;
     document.head.appendChild(st);
     menu = document.createElement('div'); menu.id = 'menuHeroi';
-    menu.innerHTML = `<div class="box"><h1>ESCOLHA SEU HERÓI</h1><p class="s">clique na skin (ou aperte 1, 2 ou 3) — você se transforma na hora</p><div class="cards">${SKINS.map((s, i) => `<div class="card" data-id="${s.id}" style="border-color:${s.cor}55"><div class="e">${s.emoji}</div><b style="color:${s.cor}">${s.nome}</b><i>${s.txt}</i><br><kbd>${i + 1}</kbd></div>`).join('')}</div><div class="bt"><button class="n" data-id="normal">VOLTAR AO NORMAL (0)</button><button data-id="fechar">FECHAR (Esc)</button></div></div>`;
+    menu.innerHTML = `<div class="box"><h1>ESCOLHA SEU HERÓI</h1><p class="s">clique na skin (ou aperte 1, 2 ou 3) — você se transforma na hora • U sozinho vira o Trovão • 4 invoca o seu dragão</p><div class="cards">${SKINS.map((s, i) => `<div class="card" data-id="${s.id}" style="border-color:${s.cor}55"><div class="e">${s.emoji}</div><b style="color:${s.cor}">${s.nome}</b><i>${s.txt}</i><br><kbd>${i + 1}</kbd></div>`).join('')}</div><div class="bt"><button class="n" data-id="normal">VOLTAR AO NORMAL (0)</button><button data-id="fechar">FECHAR (Esc)</button></div></div>`;
     document.body.appendChild(menu);
     menu.addEventListener('click', e => { const el = e.target.closest('[data-id]'); if (el) escolher(el.dataset.id); });
   }
@@ -56,7 +56,7 @@ function escolher(id) {
 G.menuHeroi = abrirMenu;
 
 // ---------------------------------------------------------------- FORMA DE DRAGÃO (o corpo do jogador vira dragão)
-const FORMAS = { nemesis: { m: 'nemesis', altura: 3.4, h: 0, humano: true }, fogo: { m: 'dragao_mont', len: 11, h: 0.4, tint: 0xff6a3a }, /* dragão vermelho-fogo */ montaria: { m: 'dragao_mont', len: 10, h: 0.3, rider: true } };
+const FORMAS = { nemesis: { m: 'nemesis', altura: 3.4, h: 0, humano: true }, fogo: { m: 'dragao_mont', len: 11, h: 0.4, tint: 0xff6a3a }, /* dragão vermelho-fogo */ montaria: { m: 'dragao_mont', len: 16, h: 0.3, rider: true } }; // dragão gigante de montaria
 let forma = null; // { kind, group, mixer, cfg, seatY, size }
 function montarForma(kind) {
   const cfg = FORMAS[kind], r = encaixar(cfg.m, cfg.len || 1, { clone: true, altura: cfg.altura || 0 }); if (!r) return null;
@@ -72,7 +72,7 @@ G.formaDragao = kind => {
   if (P?.model) { P.model.root.visible = !G.fp; if (P.model._base != null) P.model.root.scale.setScalar(P.model._base); }
   if (!kind) return;
   forma = montarForma(kind);
-  if (forma) G.camExtra = forma.cfg.rider ? 6 : forma.cfg.humano ? 1.5 : 8;
+  if (forma) G.camExtra = forma.cfg.rider ? 10 : forma.cfg.humano ? 1.5 : 8;
 };
 const _q = new THREE.Quaternion();
 G.posFormaDragao = (P, dt) => {
@@ -131,12 +131,51 @@ G.fogoDragao = (P, dt) => {
 
 // ---------------------------------------------------------------- DRAGÕES DE MONTARIA PARADOS NO MUNDO
 const parados = []; // { group, mixer, pos, yaw }
-function colocarDragao(x, z, yaw) {
-  const r = encaixar('dragao_mont', 10, { clone: true }); if (!r) return;
+function colocarDragao(x, z, yaw, meu = false) {
+  const r = encaixar('dragao_mont', 16, { clone: true }); if (!r) return null;
   const group = new THREE.Group(); group.add(r.holder); const y = groundAt(x, z, 999); group.position.set(x, y, z); group.rotation.y = yaw; G.scene.add(group);
   let mixer = null; if (r.anims?.length) { mixer = new THREE.AnimationMixer(r.inner); mixer.clipAction(r.anims[0]).play(); }
-  parados.push({ group, mixer, pos: new V(x, y, z), yaw, size: r.size });
+  const d = { group, mixer, pos: new V(x, y, z), yaw, size: r.size, meu };
+  parados.push(d); if (meu) meuDragao = d; return d;
 }
+// ---------------------------------------------------------------- TECLA 4: INVOCAR o seu dragão (desce do céu rugindo e pousa do seu lado); 4 de novo = MONTAR; montado, 4 = pousar e descer
+let meuDragao = null, montarAoChegar = false;
+function invocar(P) {
+  if (!pronto.dragao_mont) { G.announce?.('⏳ O DRAGÃO ESTÁ A CAMINHO', 'carregando... tente de novo em instantes', '#ff7a1a'); return; }
+  const side = new V(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), to = P.pos.clone().addScaledVector(side, 13); to.y = groundAt(to.x, to.z, P.pos.y + 50);
+  let d = meuDragao;
+  if (!d) { d = colocarDragao(to.x, to.z, P.yaw, true); if (!d) return; }
+  const from = d.chegada ? d.group.position.clone() : to.clone().add(new V(rand(-60, 60), 90, rand(-60, 60)));
+  if (!d.chegada && meuDragao && d.group.position.distanceTo(P.pos) < 30) { from.copy(d.group.position); }
+  d.chegada = { from, to, t: 0, dur: Math.max(2.2, Math.min(5, from.distanceTo(to) / 35)) };
+  d.group.position.copy(from); rugido(); G.shake = Math.max(G.shake || 0, 0.3);
+  G.announce?.('🐉 DRAGÃO INVOCADO', 'ele está chegando... aperte 4 de novo para MONTAR', '#ff7a1a');
+}
+function montarMeu(P) {
+  const d = meuDragao; if (!d) return false;
+  if (d.chegada) { montarAoChegar = true; return true; }
+  if (d.pos.distanceTo(P.pos) > 25) { montarAoChegar = true; invocar(P); return true; } // longe: ele vem até você e você monta
+  G.scene.remove(d.group); parados.splice(parados.indexOf(d), 1); meuDragao = null;
+  P.pos.copy(d.pos); P.yaw = d.yaw; P._dragaoMeu = true; G.setHero?.(true, 'montaria'); rugido();
+  G.announce?.('🐉 MONTADO NO SEU DRAGÃO', 'W/A/S/D voa • Espaço sobe • Ctrl desce • clique = FOGO • Shift/Z = rápido • 4 ou F pousa e desce', '#ff7a1a');
+  return true;
+}
+function descerDragao(P) {
+  const yaw = P.yaw, x = P.pos.x, z = P.pos.z, meu = !!P._dragaoMeu; P._dragaoMeu = false; P._pousando = false; G.keys.ControlLeft = false;
+  G.setHero?.(false); colocarDragao(x, z, yaw, meu);
+  P.pos.x += Math.cos(yaw) * 6; P.pos.z -= Math.sin(yaw) * 6; P.pos.y = groundAt(P.pos.x, P.pos.z, P.pos.y + 3);
+}
+addEventListener('keydown', e => {
+  if (e.code !== 'Digit4' || e.repeat || !G.started || G.paused || G.shopOpen || G.mapOpen) return;
+  const P = G.player; if (!P || P.dead || P.inCar || P.ride || P.animal || G.interior) return;
+  e.stopImmediatePropagation(); e.preventDefault(); // a tecla 4 agora é do dragão (as armas continuam na roda/scroll)
+  if (G.heroi?.skin === 'montaria') { // montado: pousa sozinho e desce
+    const fl = groundAt(P.pos.x, P.pos.z, P.pos.y + 1);
+    if (!P.flying || P.pos.y - fl < 3) return descerDragao(P);
+    P._pousando = true; G.announce?.('🐉 POUSANDO...', '', '#ff7a1a'); return;
+  }
+  if (meuDragao) montarMeu(P); else invocar(P);
+}, true);
 let dragoesPostos = false;
 onFrame(dt => {
   if (!dragoesPostos && pronto.dragao_mont && G.world) {
@@ -145,9 +184,22 @@ onFrame(dt => {
     colocarDragao(sp.x + 14, sp.z - 12, 0.6);
     colocarDragao(VILA.x - 20, VILA.z + 40, Math.PI);
   }
-  for (const d of parados) d.mixer?.update(dt * 0.25); // respirando (asas mexendo devagar)
+  for (const d of parados) {
+    if (d.chegada) { // voando até o ponto de pouso, numa curva, batendo as asas forte
+      const C = d.chegada; C.t += dt; const k = Math.min(1, C.t / C.dur), e2 = 1 - (1 - k) * (1 - k);
+      const p = C.from.clone().lerp(C.to, e2); p.y += Math.sin(k * Math.PI) * 12 * (1 - k);
+      const dir = C.to.clone().sub(C.from); d.group.rotation.y = Math.atan2(dir.x, dir.z); d.yaw = d.group.rotation.y;
+      d.group.position.copy(p); d.mixer?.update(dt * 1.6);
+      if (k >= 1) { d.chegada = null; d.pos.copy(C.to); G.shake = Math.max(G.shake || 0, 0.5); rugido();
+        for (let i = 0; i < 30; i++) FX.smoke({ pos: C.to.clone().add(new V(rand(-5, 5), 0.3, rand(-5, 5))), vel: new V(rand(-8, 8), rand(0.5, 3), rand(-8, 8)), color: 0xa89f8e, size: 1, endSize: 4.5, life: 1.6, alpha: 0.45, drag: 1.5 });
+        if (montarAoChegar) { montarAoChegar = false; montarMeu(G.player); } else G.announce?.('🐉 SEU DRAGÃO CHEGOU', 'aperte 4 para MONTAR', '#ff7a1a'); }
+    } else d.mixer?.update(dt * 0.25); // respirando (asas mexendo devagar)
+  }
+  // montado e pediu para pousar: desce sozinho até o chão e desmonta
+  const P = G.player;
+  if (P?._pousando) { if (G.heroi?.skin !== 'montaria') P._pousando = false; else if (P.flying) G.keys.ControlLeft = true; else { G.keys.ControlLeft = false; descerDragao(P); } }
 });
-function dragaoPerto(p) { let best = null, bd = 9; for (const d of parados) { const dd = Math.hypot(d.pos.x - p.x, d.pos.z - p.z); if (dd < bd) { bd = dd; best = d; } } return best; }
+function dragaoPerto(p) { let best = null, bd = 14; for (const d of parados) { const dd = Math.hypot(d.pos.x - p.x, d.pos.z - p.z); if (dd < bd) { bd = dd; best = d; } } return best; }
 
 // ---------------------------------------------------------------- MONTAR ANIMAIS
 const DOMA = { cavalo: 0.85, burro: 0.9, vaca: 0.7, alce: 0.55, corca: 0.5 };
@@ -172,12 +224,11 @@ Player.prototype.tryCarToggle = function () {
   if (G.heroi?.skin === 'montaria') { // descer do dragão (perto do chão)
     const fl = groundAt(this.pos.x, this.pos.z, this.pos.y + 1);
     if (this.pos.y - fl > 4) { G.announce?.('🐉 DESÇA PERTO DO CHÃO', 'Ctrl desce', '#ffb020'); return; }
-    const yaw = this.yaw, x = this.pos.x, z = this.pos.z; G.setHero?.(false); colocarDragao(x + Math.sin(yaw + Math.PI / 2) * 0, z, yaw);
-    this.pos.x += Math.cos(yaw) * 4; this.pos.z -= Math.sin(yaw) * 4; return;
+    return descerDragao(this);
   }
   if (!this.inCar && !this.ride && !this.carona) {
     const d = dragaoPerto(this.pos);
-    if (d && !this.flying) { G.scene.remove(d.group); parados.splice(parados.indexOf(d), 1); this.pos.copy(d.pos); this.yaw = d.yaw; G.setHero?.(true, 'montaria'); rugido(); G.announce?.('🐉 MONTADO NO DRAGÃO', 'W/A/S/D voa • Espaço sobe • Ctrl desce • clique = FOGO • Shift/Z = rápido • F desce', '#ff7a1a'); return; }
+    if (d && !this.flying && !d.chegada) { if (d === meuDragao) { montarMeu(this); return; } G.scene.remove(d.group); parados.splice(parados.indexOf(d), 1); this.pos.copy(d.pos); this.yaw = d.yaw; G.setHero?.(true, 'montaria'); rugido(); G.announce?.('🐉 MONTADO NO DRAGÃO', 'W/A/S/D voa • Espaço sobe • Ctrl desce • clique = FOGO • Shift/Z = rápido • F desce', '#ff7a1a'); return; }
     const a = animalPerto(this.pos);
     if (a) return montarAnimal(this, a);
   }
