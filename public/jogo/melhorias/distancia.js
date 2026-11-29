@@ -54,9 +54,10 @@ function juntar(c) {
 // [desempenho] pré-compila os materiais em segundo plano: sem isso, a 1ª vez que um material aparece na tela
 // (virar a câmera, carro novo surgindo) a placa de vídeo parava ~200-400 ms para preparar o shader (o "engasgo")
 let precisaCompilar = true, compilando = false;
+G.recompilar = () => { precisaCompilar = true; }; // [battle] modelos que carregam depois (vila, bichos, dragões) também são pré-aquecidos
 async function compilarTudo() {
   if (compilando || !G.renderer || !G.scene || !G.camera) return;
-  compilando = true; precisaCompilar = false;
+  compilando = true; precisaCompilar = false; const _t0 = performance.now(); // [battle] medição
   // o Chrome no Windows (ANGLE) só termina de preparar o shader quando DESENHA com ele: então desenha a cena inteira
   // uma vez numa imagem invisível de 64x64, com tudo à mostra (inclusive o que está longe ou escondido) e com sombra
   const r = G.renderer, mudou = [];
@@ -75,7 +76,7 @@ async function compilarTudo() {
   }
   catch (e) { console.warn('aquecer', e); }
   finally { r.setRenderTarget(antes); for (const [o, k, v] of mudou) o[k] = v; alvo.dispose(); r.shadowMap.needsUpdate = true; }
-  compilando = false;
+  compilando = false; (G._compLog ||= []).push(Math.round(performance.now() - _t0));
 }
 setInterval(() => { if (G.started && precisaCompilar) compilarTudo(); }, 1000);
 const vistos = new Set();

@@ -197,21 +197,23 @@ function buildVila(root) {
 // ---------------------------------------------------------------- moradores e bichos (aparecem quando o jogador chega perto)
 const mine = new Set();
 const alive = () => { for (const a of mine) if (a.dead && a.deadT > 20 || !G.actors.includes(a)) mine.delete(a); return [...mine]; };
-function add(kind, x, z, home, opts) { const a = spawnActor(kind, x, z, opts); a.home = home; a.serra = true; mine.add(a); return a; }
+let orc = 0; // [battle] no máximo 1 criatura nova por rodada (antes nasciam 8-10 juntas = travada)
+function add(kind, x, z, home, opts) { if (orc <= 0) return null; orc--; const a = spawnActor(kind, x, z, opts); a.home = home; a.serra = true; mine.add(a); return a; }
 let spawnT = 0;
 function populate() {
+  orc = 1;
   const P = G.player, p = P.inCar ? P.inCar.pos : P.pos; if (!p || G.interior) return;
   alive(); const count = k => { let n = 0; for (const a of mine) if (a.kind === k && !a.dead) n++; return n; }; // conta ao vivo (lista antiga = laço infinito)
   const dv = Math.hypot(p.x - VILA.x, p.z - VILA.z);
   if (qaReady && dv < 200) {
     const [p1, p2, p3] = G.vilaPastos || [];
-    if (p1) while (count('vaca') < 4) add('vaca', p1.x + rand(-6, 6), p1.z + rand(-6, 6), p1);
-    if (p2) while (count('cavalo') < 3) add('cavalo', p2.x + rand(-6, 6), p2.z + rand(-6, 6), p2);
-    if (p3) while (count('burro') < 3) add('burro', p3.x + rand(-6, 6), p3.z + rand(-4, 4), p3);
-    while (count('cachorro') < 2) add('cachorro', VILA.x + rand(-15, 15), VILA.z + rand(-15, 15), { x: VILA.x, z: VILA.z, r: 30 });
-    while (count('gato') < 2) add('gato', VILA.x + rand(-20, 20), VILA.z + rand(-20, 20), { x: VILA.x, z: VILA.z, r: 34 });
+    if (p1) if (count('vaca') < 4) add('vaca', p1.x + rand(-6, 6), p1.z + rand(-6, 6), p1);
+    if (p2) if (count('cavalo') < 3) add('cavalo', p2.x + rand(-6, 6), p2.z + rand(-6, 6), p2);
+    if (p3) if (count('burro') < 3) add('burro', p3.x + rand(-6, 6), p3.z + rand(-4, 4), p3);
+    if (count('cachorro') < 2) add('cachorro', VILA.x + rand(-15, 15), VILA.z + rand(-15, 15), { x: VILA.x, z: VILA.z, r: 30 });
+    if (count('gato') < 2) add('gato', VILA.x + rand(-20, 20), VILA.z + rand(-20, 20), { x: VILA.x, z: VILA.z, r: 34 });
   }
-  if (dv < 200) while ([...mine].filter(a => a.kind === 'civil' && !a.dead).length < 8) add('civil', VILA.x + rand(-18, 18), VILA.z + rand(-18, 18), { x: VILA.x, z: VILA.z, r: 26 });
+  if (dv < 200) if ([...mine].filter(a => a.kind === 'civil' && !a.dead).length < 8) add('civil', VILA.x + rand(-18, 18), VILA.z + rand(-18, 18), { x: VILA.x, z: VILA.z, r: 26 });
   // mato (fora da cidade): raposas sempre, lobos em bando à noite
   const city = Math.abs(p.x) < HALF + 30 && p.z > -HALF - 30 && p.z < HALF + 20;
   if (qaReady && !city && dv > 120) {
@@ -233,9 +235,9 @@ let built = false;
 onFrame(dt => {
   if (!built && G.world && G.scene) {
     built = true;
-    try { const root = new THREE.Group(); root.name = 'serra'; G.scene.add(root); buildRoad(root); buildVila(root); G.serra = root; } catch (e) { console.warn('[serra]', e); }
+    try { const root = new THREE.Group(); root.name = 'serra'; G.scene.add(root); buildRoad(root); buildVila(root); G.serra = root; G.recompilar?.(); } catch (e) { console.warn('[serra]', e); }
   }
-  if ((spawnT -= dt) <= 0) { spawnT = 1.2; try { populate(); } catch (e) { console.warn('[serra] bichos', e); } }
+  if ((spawnT -= dt) <= 0) { spawnT = 0.35; try { populate(); } catch (e) { console.warn('[serra] bichos', e); } }
   // noite: janelas e postes da vila acendem
   const n = G.night || 0;
   if (G.vilaGlass) G.vilaGlass.emissiveIntensity = n * 0.9;

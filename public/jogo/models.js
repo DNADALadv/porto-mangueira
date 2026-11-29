@@ -261,7 +261,7 @@ export function buildQAnimal(k) {
   }
   inner.scale.setScalar(T.s); inner.position.set(-T.cx * T.s, -T.minY * T.s, -T.cz * T.s);
   if (QA_YAW[k]) { const turn = new THREE.Group(); body.remove(inner); turn.add(inner); body.add(turn); turn.rotation.y = QA_YAW[k]; }
-  inner.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  inner.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.geometry) { o.geometry.computeBoundingSphere(); o.geometry.boundingSphere.radius *= 1.6; } o.frustumCulled = true; } }); // [battle] fora da tela não desenha (esfera folgada por causa da animação)
   const mixer = new THREE.AnimationMixer(inner), actions = {};
   // [battle] cada autor nomeia as animações de um jeito: procura por ordem de preferência
   const nome = a => a.name.split('|').pop().trim();

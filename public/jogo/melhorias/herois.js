@@ -8,7 +8,7 @@ import { G, THREE, sfx, rand, clamp, angleDiff } from '../engine.js';
 import { Player } from '../player.js';
 import { Actor, spawnActor } from '../actors.js';
 import { groundAt, collideCircle, WATER_Y, VILA } from '../world.js';
-import { playClip, animateQA, QA_SIZE } from '../models.js';
+import { playClip, animateQA, QA_SIZE, buildQAnimal, hasQA } from '../models.js';
 import { shoot, WEAPONS } from '../weapons.js';
 import { encaixar, pronto } from './novos.js';
 import { FX, onFrame } from './fx.js';
@@ -229,6 +229,20 @@ onFrame(dt => {
 });
 function dragaoPerto(p) { let best = null, bd = 14; for (const d of parados) { const dd = Math.hypot(d.pos.x - p.x, d.pos.z - p.z); if (dd < bd) { bd = dd; best = d; } } return best; }
 
+// ---------------------------------------------------------------- PRÉ-AQUECIMENTO (evita a travada da 1ª vez que um modelo aparece)
+let aquecido = false;
+onFrame(() => {
+  if (aquecido || !G.world || !G.started) return;
+  const todos = ['ec135', 'lancha', 'jetski', 'onibus', 'dragao_mont', 'nemesis', 'oscar'];
+  const qa = ['horse', 'cow', 'alce', 'urso', 'corca', 'burro', 'trex', 'wolf', 'fox', 'dog', 'cat', 'alpaca'];
+  if (!todos.every(n => pronto[n]) || !qa.every(k => hasQA(k))) return;
+  aquecido = true;
+  const g = new THREE.Group(); g.name = 'aquecimento'; const P = G.player; g.position.set(P.pos.x, -400, P.pos.z); // bem embaixo do chão
+  for (const n of todos) { const r = encaixar(n, 4, { clone: true }); if (r) g.add(r.holder); }
+  for (const k of qa) { try { g.add(buildQAnimal(k).root); } catch {} }
+  G.scene.add(g); G.recompilar?.();
+  setTimeout(() => G.scene.remove(g), 4000);
+});
 // ---------------------------------------------------------------- MONTAR ANIMAIS
 const DOMA = { cavalo: 0.85, burro: 0.9, vaca: 0.7, alce: 0.55, corca: 0.5 };
 const ASSENTO = { cavalo: 0.6, burro: 0.62, vaca: 0.82, alce: 0.55, corca: 0.62 };
