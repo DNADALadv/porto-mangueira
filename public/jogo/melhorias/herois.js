@@ -22,8 +22,8 @@ function rugido() { try { const a = actx(), t = a.currentTime, o = a.createOscil
 // ---------------------------------------------------------------- MENU DA TECLA U
 const SKINS = [
   { id: 'trovao', nome: 'TROVÃO', cor: '#18c6d8', emoji: '⚡', txt: 'Voa (Espaço 2x), raio dos olhos, teia (X), super soco, super pulo e super velocidade (Z).' },
-  { id: 'nemesis', nome: 'NEMESIS', cor: '#ff4b1f', emoji: '🐉', txt: 'Dragão infernal: voa, cospe fogo (clique), super velocidade (Z/Shift). Esmaga carros.' },
-  { id: 'fogo', nome: 'DRAGÃO DE FOGO', cor: '#ffb020', emoji: '🔥', txt: 'Dragão alado veloz: bate as asas, cospe fogo (clique), super velocidade (Z/Shift).' },
+  { id: 'nemesis', nome: 'NEMESIS', cor: '#ff4b1f', emoji: '🐉', txt: 'Guerreiro infernal alado: cospe fogo (mirar + clique), super soco, super pulo, super velocidade (Z), voa (Espaço 2x).' },
+  { id: 'oscar', nome: 'DRAGÃO GUERREIRO', cor: '#ffb020', emoji: '🔥', txt: 'Guerreiro-dragão: cospe fogo (mirar + clique), super soco, super pulo, super velocidade (Z), voa (Espaço 2x).' },
 ];
 let menu = null, prevShopKey = null;
 function abrirMenu() {
@@ -49,21 +49,38 @@ function escolher(id) {
   fecharMenu();
   if (id === 'fechar') return;
   if (id === 'normal') { G.setHero?.(false); return; }
-  if (id !== 'trovao' && !pronto[id === 'nemesis' ? 'nemesis' : 'dragao_mont']) { G.announce?.('⏳ CARREGANDO O DRAGÃO', 'tente de novo em alguns segundos', '#ffb020'); return; }
+  if (id !== 'trovao' && !pronto[id]) { G.announce?.('⏳ CARREGANDO O DRAGÃO', 'tente de novo em alguns segundos', '#ffb020'); return; }
   G.setHero?.(true, id);
-  if (id !== 'trovao') { const s = SKINS.find(x => x.id === id); G.announce?.(s.emoji + ' ' + s.nome, 'voando • clique = FOGO • Z/Shift = super velocidade • Ctrl desce • Espaço 2x pousa/decola', s.cor); rugido(); }
+  if (id !== 'trovao') { const s = SKINS.find(x => x.id === id); G.announce?.(s.emoji + ' ' + s.nome, 'mirar + clique = FOGO • clique = SUPER SOCO • Z = super velocidade • Espaço 2x voa • U = próxima skin', s.cor); rugido(); }
 }
 G.menuHeroi = abrirMenu;
 
 // ---------------------------------------------------------------- FORMA DE DRAGÃO (o corpo do jogador vira dragão)
-const FORMAS = { nemesis: { m: 'nemesis', altura: 3.4, h: 0, humano: true }, fogo: { m: 'dragao_mont', len: 11, h: 0.4, tint: 0xff6a3a }, /* dragão vermelho-fogo */ montaria: { m: 'dragao_mont', len: 16, h: 0.3, rider: true } }; // dragão gigante de montaria
+const FORMAS = { nemesis: { m: 'nemesis', altura: 3.4, h: 0, humano: true }, oscar: { m: 'oscar', altura: 3.1, h: 0, humano: true }, fogo: { m: 'dragao_mont', len: 11, h: 0.4, tint: 0xff6a3a }, /* dragão vermelho-fogo */ montaria: { m: 'dragao_mont', len: 16, h: 0.3, rider: true } }; // dragão gigante de montaria
 let forma = null; // { kind, group, mixer, cfg, seatY, size }
+// a animação de voo do modelo leva o corpo do dragão vários metros para longe da origem: mede o corpo JÁ animado,
+// centraliza (pés no chão do grupo) e acha as costas (banco) com um raio de cima para baixo na linha do meio
+function ajustarPose(r, mixer) {
+  mixer?.update(0.016); r.holder.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(r.holder, true), c = b.getCenter(new V());
+  r.holder.position.x -= c.x; r.holder.position.z -= c.z; r.holder.position.y -= b.min.y;
+  r.holder.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(r.holder, true), alto = b2.max.y, rc = new THREE.Raycaster();
+  let seat = null;
+  for (const z of [0.12, 0.05, 0.2, 0, 0.28].map(f => f * (b2.max.z - b2.min.z))) {
+    rc.set(new V(0, alto + 5, z), new V(0, -1, 0));
+    const h = rc.intersectObject(r.holder, true).find(x => x.object.isMesh);
+    if (h && h.point.y < alto * 0.85) { seat = h.point.clone(); break; }
+  }
+  return { seat: seat || new V(0, (b2.max.y + b2.min.y) * 0.5, 0), size: b2.getSize(new V()) };
+}
 function montarForma(kind) {
   const cfg = FORMAS[kind], r = encaixar(cfg.m, cfg.len || 1, { clone: true, altura: cfg.altura || 0 }); if (!r) return null;
   const group = new THREE.Group(); group.add(r.holder); G.scene.add(group);
   if (cfg.tint) r.inner.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(cfg.tint)); o.material.emissive?.setHex(0x3a0800); } });
   let mixer = null; if (r.anims?.length) { mixer = new THREE.AnimationMixer(r.inner); mixer.clipAction(r.anims[0]).play(); }
-  return { kind, group, mixer, cfg, size: r.size, seatY: r.size.y * 0.62 };
+  const aj = cfg.rider || cfg.len ? ajustarPose(r, mixer) : null; // dragões: corpo no lugar certo e banco nas costas
+  return { kind, group, mixer, cfg, size: aj?.size || r.size, seatY: r.size.y * 0.62, seatLocal: aj?.seat };
 }
 G.formaDragao = kind => {
   const P = G.player;
@@ -82,13 +99,15 @@ G.posFormaDragao = (P, dt) => {
   if (forma.cfg.humano && P.flying) { g.position.y += forma.size.y * 0.45; forma.group.children[0].position.y = -forma.size.y * 0.45; } else if (forma.cfg.humano) forma.group.children[0].position.y = 0; // gira pelo meio do corpo
   const pitch = forma.cfg.humano ? (P.flying ? (P.pitchF || 0) * 0.85 : 0) : P.flying ? clamp(-Math.atan2(fv.y, Math.max(hor, 1)) * 0.6, -0.6, 0.6) : 0; // guerreiro: deita para a frente como o Trovão
   g.rotation.order = 'YXZ'; g.rotation.set(pitch, P.yaw, P.flying ? (P.bankF || 0) * 0.8 : 0);
-  forma.mixer?.update(dt * (P.flying ? 0.8 + Math.min(1.6, sp / 25) : 0.35));
+  const anda = Math.min(1, (P.hv?.length?.() || 0) / 6 + (P._zRun || 0));
+  forma.mixer?.update(dt * (P.flying ? 0.8 + Math.min(1.6, sp / 25) : forma.cfg.humano ? 0.6 + anda : 0.35));
+  if (forma.cfg.humano && !P.flying) { P._passo = (P._passo || 0) + dt * (4 + anda * 8); g.position.y += Math.abs(Math.sin(P._passo)) * 0.12 * anda; g.rotation.x = 0.12 * anda; g.rotation.z = Math.sin(P._passo) * 0.05 * anda; }
   if (!P.flying) { const fl = groundAt(P.pos.x, P.pos.z, P.pos.y + 1); g.position.y = Math.max(g.position.y, fl + forma.cfg.h); }
   const m = P.model;
   if (forma.cfg.rider) { // montado: o personagem sentado no pescoço do dragão
     g.updateMatrixWorld(true);
-    const seat = new V(0, forma.seatY, forma.size.z * 0.12).applyMatrix4(g.matrixWorld);
-    m.root.visible = !G.fp; m.root.position.copy(seat); m.root.position.y -= 0.95;
+    const seat = (forma.seatLocal ? forma.seatLocal.clone() : new V(0, forma.seatY, forma.size.z * 0.12)).applyMatrix4(g.matrixWorld);
+    m.root.visible = !G.fp; m.root.position.copy(seat); m.root.position.y -= 0.66; // quadril em cima das costas
     m.root.rotation.order = 'YXZ'; m.root.rotation.set(pitch, P.yaw, 0); m.body.position.y = 0;
     playClip(m, 'Drive', 0.3);
   } else m.root.visible = false;
@@ -133,8 +152,10 @@ G.fogoDragao = (P, dt) => {
 const parados = []; // { group, mixer, pos, yaw }
 function colocarDragao(x, z, yaw, meu = false) {
   const r = encaixar('dragao_mont', 16, { clone: true }); if (!r) return null;
-  const group = new THREE.Group(); group.add(r.holder); const y = groundAt(x, z, 999); group.position.set(x, y, z); group.rotation.y = yaw; G.scene.add(group);
+  const group = new THREE.Group(); group.add(r.holder);
   let mixer = null; if (r.anims?.length) { mixer = new THREE.AnimationMixer(r.inner); mixer.clipAction(r.anims[0]).play(); }
+  ajustarPose(r, mixer);
+  const y = groundAt(x, z, 999); group.position.set(x, y, z); group.rotation.y = yaw; G.scene.add(group);
   const d = { group, mixer, pos: new V(x, y, z), yaw, size: r.size, meu };
   parados.push(d); if (meu) meuDragao = d; return d;
 }

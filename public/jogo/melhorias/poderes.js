@@ -35,8 +35,12 @@ function beamLoop(on) {
     const a = actx();
     if (!beamSnd) { const o1 = a.createOscillator(), o2 = a.createOscillator(), lfo = a.createOscillator(), lg = a.createGain(), g = a.createGain(), f = a.createBiquadFilter();
       o1.type = 'sawtooth'; o1.frequency.value = 96; o2.type = 'square'; o2.frequency.value = 193; lfo.frequency.value = 28; lg.gain.value = 0.35; f.type = 'lowpass'; f.frequency.value = 1800;
-      lfo.connect(lg); lg.connect(g.gain); o1.connect(f); o2.connect(f); f.connect(g); g.connect(a.destination); g.gain.value = 0; o1.start(); o2.start(); lfo.start(); beamSnd = { g }; }
-    beamSnd.g.gain.setTargetAtTime(on ? 0.12 * vol() : 0, a.currentTime, on ? 0.03 : 0.08);
+      // [battle] o tremido (LFO) mexe num volume SEPARADO (trem); o volume final (g) liga/desliga de verdade — antes o LFO somava ±0,35 no volume final e o zumbido nunca parava
+      const trem = a.createGain(); trem.gain.value = 0.65; lfo.connect(lg); lg.connect(trem.gain);
+      o1.connect(f); o2.connect(f); f.connect(trem); trem.connect(g); g.connect(a.destination); g.gain.value = 0; o1.start(); o2.start(); lfo.start(); beamSnd = { g }; }
+    beamSnd.g.gain.cancelScheduledValues(a.currentTime);
+    beamSnd.g.gain.setTargetAtTime(on ? 0.12 * vol() : 0, a.currentTime, on ? 0.03 : 0.05);
+    if (!on) beamSnd.g.gain.setValueAtTime(0, a.currentTime + 0.3); // garante silêncio total
   } catch {}
 }
 
@@ -110,15 +114,16 @@ function setHero(on, skin = 'trovao') {
   H.on = on; H.skin = on ? skin : null; costume(P.model, on && skin === 'trovao');
   G.formaDragao?.(on && skin !== 'trovao' ? skin : null); // nemesis / fogo / montaria: o corpo vira dragão (herois.js)
   if (!on) { stopFly(P); endSwing(P); stopBeam(P); G.pararFogo?.(); }
-  if (on && skin !== 'trovao') startFly(P);
-  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia • Shift+U troca a skin' : 'U vira herói de novo • 4 invoca o dragão', on ? '#18c6d8' : '#aaa');
+  if (on && skin === 'montaria') startFly(P);
+  if (on && skin !== 'trovao' && skin !== 'montaria') G.announce?.(skin === 'nemesis' ? '🐉 NEMESIS' : '🔥 DRAGÃO GUERREIRO', 'U = próxima skin • mirar + clique = FOGO • clique = SUPER SOCO • Z = super velocidade • Espaço 2x voa', skin === 'nemesis' ? '#ff4b1f' : '#ffb020');
+  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'U = próxima skin (Nemesis, Dragão Guerreiro) • Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia' : 'U vira herói de novo • 4 invoca o dragão', on ? '#18c6d8' : '#aaa');
   burst(0.6, 1800, 0.25, 'highpass', 6000);
 }
 G.setHero = setHero;
 addEventListener('keydown', e => {
   if (!G.started || G.paused || G.shopOpen || G.mapOpen || e.repeat) return;
   const P = G.player; if (!P || P.dead) return;
-  if (e.code === 'KeyU' && !P.inCar && H.skin !== 'montaria') { if (e.shiftKey && G.menuHeroi) G.menuHeroi(); else if (H.on) setHero(false); else setHero(true, 'trovao'); } // [battle] U = vira o herói TROVÃO na hora • Shift+U = escolher outra skin
+  if (e.code === 'KeyU' && !P.inCar && H.skin !== 'montaria') { if (e.shiftKey && G.menuHeroi) G.menuHeroi(); else { const ordem = ['trovao', 'nemesis', 'oscar'], i = H.on ? ordem.indexOf(H.skin) : -1; if (i + 1 < ordem.length) setHero(true, ordem[i + 1]); else setHero(false); } } // [battle] U = vira o herói TROVÃO na hora • Shift+U = escolher outra skin
   if (e.code === 'Space' && H.on && !P.inCar && !G.interior) {
     const now = performance.now();
     if (now - (H.lastSpace || 0) < 320) { H.lastSpace = 0; if (P.flying) stopFly(P, true); else startFly(P); }

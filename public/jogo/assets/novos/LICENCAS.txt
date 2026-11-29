@@ -11,3 +11,4 @@ Modelos 3D do Sketchfab — licença CC BY 4.0 (uso livre com crédito ao autor)
 - jetski.glb — "Kawasaki 310XUltra Jet Ski" por XOIAL
 - onibus.glb — "Generic Town Bus" por own.guest
 - mp5.glb, ump45.glb, m14.glb, lmg.glb, revolver.glb — armas da coleção indicada (MP5 / UMP 45 / M14 / HK LMG / S&W 686), autores no Sketchfab
+- oscar.glb — "Dragon Character 3d by Oscar Creativo" por oscar_creativo — licença CC BY-NC 4.0 (NÃO comercial; colocado a pedido do usuário)
