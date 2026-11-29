@@ -342,8 +342,11 @@ function build(id) {
         rig.P.mag = mg; rig.realMag = id === 'lanca' ? 'rocket' : 'box';
       }
       // red dot em cima do receptor dos fuzis (a mira no centro da tela passa a ser o ponto vermelho)
-      if (id === 'metralhadora' || id === 'smg') {
-        const zMid = box.min.z + (box.max.z - box.min.z) * (id === 'smg' ? 0.62 : 0.58), lp = new V(0, box.max.y, zMid); rig.g.worldToLocal(lp);
+      if (id === 'metralhadora') { // (a MP5 tem mira própria)
+        // caixa da arma no espaço da própria mão (antes usava o mundo e a mira flutuava fora da arma conforme a câmera)
+        const lb = new THREE.Box3(), inv = new THREE.Matrix4().copy(rig.g.matrixWorld).invert(), tmpB = new THREE.Box3();
+        rg.traverse(o => { if (o.isMesh && o.visible && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); tmpB.copy(o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); lb.union(tmpB); } });
+        const lp = new V(0, lb.max.y, lb.min.z + (lb.max.z - lb.min.z) * 0.58);
         const dot = new THREE.Group(); rig.g.add(dot);
         rig.sightY = redDot(dot, lp.y + 0.024, lp.z) - rig.g.position.y * 0; rig.redDot = true;
       }

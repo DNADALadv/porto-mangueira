@@ -582,7 +582,7 @@ export function buildWorld() {
       greens.push({ ...inner, asphalt: true });
     } else if (type === 'hospital' || type === 'policia') {
       const h = type === 'hospital' ? 24 : 16;
-      buildings.push({ x0: inner.x0 + 5, z0: inner.z0 + 5, x1: inner.x1 - 5, z1: inner.z1 - 14, h, style: type === 'hospital' ? 'pedra' : 'concreto', tint: type === 'hospital' ? [1, 1, 1] : [0.75, 0.82, 1], shop: false });
+      buildings.push({ x0: inner.x0 + 5, z0: inner.z0 + 5, x1: inner.x1 - 5, z1: inner.z1 - 14, h, style: type === 'hospital' ? 'pedra' : 'concreto', tint: type === 'hospital' ? [1, 1, 1] : [0.75, 0.82, 1], shop: false, heliporto: true });
       specials.push({ type, x: (inner.x0 + inner.x1) / 2, z: inner.z1 - 7, top: h });
       (W.helipads ||= []).push({ x: (inner.x0 + inner.x1) / 2, z: (inner.z0 + 5 + inner.z1 - 14) / 2, y: h, name: type === 'hospital' ? 'Hospital' : 'Delegacia' });
     } else {
@@ -660,7 +660,7 @@ export function buildWorld() {
       S.ledge.box(b.x0 + 0.3, b.z0 + 0.3, b.x1 - 0.3, b.z1 - 0.3, b.h, b.h + 0.9, 6, 6, [1, 1, 1]);
     }
     // casa de máquinas do elevador e antena nos prédios altos
-    if (!b.house && b.h > 18) {
+    if (!b.house && b.h > 18 && !b.heliporto) { // [battle] sem casa de máquinas em cima do heliponto (o helicóptero ficava atravessado nela)
       const r = b.tier ? b.tier.t : b, cx = (r.x0 + r.x1) / 2 + rand(-2, 2), cz = (r.z0 + r.z1) / 2 + rand(-2, 2), sz = rand(3, 5);
       S.ledge.solid(cx - sz / 2, cz - sz / 2, cx + sz / 2, cz + sz / 2, b.h, b.h + rand(2.6, 3.8), [0.82, 0.8, 0.76]);
       if (b.h > 55) { const ah = rand(8, 16); S.ledge.solid(cx - 0.12, cz - 0.12, cx + 0.12, cz + 0.12, b.h + 3, b.h + 3 + ah, [0.25, 0.25, 0.27]); (W.antennas ||= []).push([cx, b.h + 3 + ah, cz]); }

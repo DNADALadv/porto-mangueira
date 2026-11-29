@@ -246,7 +246,9 @@ export function buildMonster(kind) {
   return { root, body, inner, parts: { legs: [] }, height: MONSTERS[kind].h, biped: false, monster: kind };
 }
 // ---------- [battle] animais de verdade (Quaternius, CC0, com animações): cavalo, vaca, alpaca, cachorro, gato, raposa, lobo ----------
-export const QA_SIZE = { horse: 2.3, cow: 1.75, alpaca: 2.0, dog: 0.72, cat: 0.38, fox: 0.62, wolf: 1.0 }; // altura até o topo da cabeça (m)
+export const QA_SIZE = { horse: 2.35, cow: 1.6, alpaca: 2.0, dog: 0.72, cat: 0.38, fox: 0.62, wolf: 1.0, alce: 2.6, urso: 1.35, corca: 1.45, burro: 1.55, trex: 4.3 };
+export const QA_YAW = {}; // giro extra por modelo (frente trocada) — ajustável pelo console: G.QA_YAW.alce = Math.PI
+G.QA_YAW = QA_YAW; // altura até o topo da cabeça (m)
 const QA_TPL = {};
 export const hasQA = k => !!ASSETS.gltf['qa_' + k];
 export function buildQAnimal(k) {
@@ -258,12 +260,24 @@ export function buildQAnimal(k) {
     T = QA_TPL[k] = { s: QA_SIZE[k] / size.y, minY: b.min.y, cx: (b.min.x + b.max.x) / 2, cz: (b.min.z + b.max.z) / 2, long: size.x > size.z ? 'x' : 'z' };
   }
   inner.scale.setScalar(T.s); inner.position.set(-T.cx * T.s, -T.minY * T.s, -T.cz * T.s);
+  if (QA_YAW[k]) { const turn = new THREE.Group(); body.remove(inner); turn.add(inner); body.add(turn); turn.rotation.y = QA_YAW[k]; }
   inner.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
   const mixer = new THREE.AnimationMixer(inner), actions = {};
-  const pick = re => g.animations.find(a => re.test(a.name.split('|').pop()));
-  for (const [n, re] of [['idle', /^Idle$/], ['walk', /^Walk$/], ['run', /^(Gallop|Run)$/], ['death', /^Death$/], ['attack', /^(Attack|Attack_Headbutt|Bite_Front|Headbutt)$/], ['eat', /^(Eating|Idle_Eating)$/], ['hit', /^(Idle_HitReact_Left|HitRecieve)$/]]) {
-    const c = pick(re); if (c) actions[n] = mixer.clipAction(c);
-  }
+  // [battle] cada autor nomeia as animações de um jeito: procura por ordem de preferência
+  const nome = a => a.name.split('|').pop().trim();
+  const pick = list => { for (const re of list) { const c = g.animations.find(a => re.test(nome(a))); if (c) return c; } return null; };
+  const ROLES = {
+    idle: [/^Idle$/, /^Stand_Idle_01$/, /^H_Idle_01$/, /^1 Ilde$/, /^idle1$/i, /^idle$/i, /^Stand_Breathing_01$/],
+    walk: [/^Walk$/, /^H_Walk$/, /^WalkSlow$/],
+    run: [/^(Gallop|Run)$/, /^H_Gallop$/, /^Sprint$/, /^H_Canter$/, /^run$/i, /^Trot$/, /^H_Trot$/],
+    death: [/^Death$/, /^Death_Stand_R01$/, /^H_Death/, /Death/],
+    attack: [/^(Attack|Attack_Headbutt|Bite_Front|Headbutt|Attack1|4 Attack_1|bite)$/i, /^Attack_Run_01_AttackF$/, /Attack/],
+    eat: [/^(Eating|Idle_Eating|Stand_Eating_01|6 Eat)$/, /^H_Eat/, /Eat/],
+    hit: [/^(Idle_HitReact_Left|HitRecieve|Hit_Stand_L01)$/, /^Hit_/],
+    roar: [/^roar$/i, /^H_Neigh$/],
+  };
+  for (const [n, list] of Object.entries(ROLES)) { const c = pick(list); if (c) actions[n] = mixer.clipAction(c); }
+  if (!actions.walk && actions.idle) actions.walk = actions.idle; // vaca: não tem andar (anda devagar parada)
   if (actions.death) { actions.death.setLoop(THREE.LoopOnce, 1); actions.death.clampWhenFinished = true; }
   return { root, body, inner, parts: { legs: [] }, height: QA_SIZE[k], biped: false, qa: k, mixer, actions, current: null };
 }

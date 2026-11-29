@@ -1,0 +1,13 @@
+Modelos 3D do Sketchfab — licença CC BY 4.0 (uso livre com crédito ao autor):
+- ec135.glb — "EC 135" por GRIP420
+- trex.glb — "Animated Tyrannosaurus Rex Dinosaur Running Loop" por LasquetiSpice
+- dragao_mont.glb — "Animated Dragon Three Motion Loops" por LasquetiSpice
+- nemesis.glb — "DRAGON NEMESIS // The Infernal Wyrm" por Atahan3D
+- dragao_voo.glb — "Dragon flying" por norberto3d
+- alce.glb, urso.glb, corca.glb, burro.glb — "Realistic Animated Elk/Bear/Doe/Donkey 3D Model" por WildMesh_3D
+- cavalo.glb — "Horse" por henry_7
+- vaca.glb — "Farm Cow Animated Dairy cattle" por rukh3d
+- lancha.glb — "Speedboat" por vrpspu
+- jetski.glb — "Kawasaki 310XUltra Jet Ski" por XOIAL
+- onibus.glb — "Generic Town Bus" por own.guest
+- mp5.glb, ump45.glb, m14.glb, lmg.glb, revolver.glb — armas da coleção indicada (MP5 / UMP 45 / M14 / HK LMG / S&W 686), autores no Sketchfab

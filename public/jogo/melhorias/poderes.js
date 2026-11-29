@@ -104,17 +104,21 @@ function capeStep(m, speed, flyingK) {
 }
 
 // ---------------------------------------------------------------- liga/desliga
-function setHero(on) {
+function setHero(on, skin = 'trovao') {
   const P = G.player; if (!P) return;
-  H.on = on; costume(P.model, on);
-  if (!on) { stopFly(P); endSwing(P); stopBeam(P); }
-  G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'Espaço 2x voa • Shift supervelocidade • mirar + clique = raio dos olhos • segurar X = teia' : 'aperte U para virar herói de novo', on ? '#18c6d8' : '#aaa');
+  if (on && H.on && H.skin !== skin) setHero(false, H.skin); // troca de skin: desliga a anterior antes
+  H.on = on; H.skin = on ? skin : null; costume(P.model, on && skin === 'trovao');
+  G.formaDragao?.(on && skin !== 'trovao' ? skin : null); // nemesis / fogo / montaria: o corpo vira dragão (herois.js)
+  if (!on) { stopFly(P); endSwing(P); stopBeam(P); G.pararFogo?.(); }
+  if (on && skin !== 'trovao') startFly(P);
+  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia' : 'aperte U para escolher um herói', on ? '#18c6d8' : '#aaa');
   burst(0.6, 1800, 0.25, 'highpass', 6000);
 }
+G.setHero = setHero;
 addEventListener('keydown', e => {
   if (!G.started || G.paused || G.shopOpen || G.mapOpen || e.repeat) return;
   const P = G.player; if (!P || P.dead) return;
-  if (e.code === 'KeyU' && !P.inCar) setHero(!H.on);
+  if (e.code === 'KeyU' && !P.inCar) { if (G.menuHeroi) G.menuHeroi(); else setHero(!H.on); } // [battle] U abre a escolha de skin
   if (e.code === 'Space' && H.on && !P.inCar && !G.interior) {
     const now = performance.now();
     if (now - (H.lastSpace || 0) < 320) { H.lastSpace = 0; if (P.flying) stopFly(P, true); else startFly(P); }
@@ -141,7 +145,7 @@ function camInput(P) { // mouse da câmera (igual ao normal, com mais liberdade 
 }
 function flyUpdate(P, dt) {
   camInput(P);
-  const k = G.keys, m = P.model, turbo = k.ShiftLeft || k.ShiftRight;
+  const k = G.keys, m = P.model, turbo = k.ShiftLeft || k.ShiftRight || k.KeyZ;
   G.camera.getWorldDirection(_f); _f.y += 0.22; _f.normalize(); _r.set(-_f.z, 0, _f.x).normalize(); // a câmera fica acima olhando para baixo: W voa reto
   const top = turbo ? 78 : 24;
   _w.set(0, 0, 0).addScaledVector(_f, (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)).addScaledVector(_r, (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0));
@@ -198,10 +202,13 @@ function beamMeshes() {
 }
 function raySphere(o, d, c, r) { const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z, b = ox * d.x + oy * d.y + oz * d.z, cc = ox * ox + oy * oy + oz * oz - r * r, h = b * b - cc; if (h < 0) return Infinity; const t = -b - Math.sqrt(h); return t > 0 ? t : Infinity; }
 let beamTick = 0, beamOn = false;
+let beamLast = 0;
+setInterval(() => { if (beamOn && performance.now() - beamLast > 150) stopBeam(G.player); else if (!beamOn && beamSnd) beamLoop(false); }, 100); // [battle] trava: o zumbido nunca fica preso
 function stopBeam(P) { if (!beamOn) return; beamOn = false; beamLoop(false); for (const b of beams || []) b.grp.visible = false; if (P?.model?._eyeMat) P.model._eyeMat.opacity = 0; }
 const _eye = new V(), _tg = new V(), _d = new V(), _q = new THREE.Quaternion(), UP = new V(0, 1, 0);
 function beamUpdate(P, dt) {
   const m = P.model, B = beamMeshes();
+  beamLast = performance.now();
   if (!beamOn) { beamOn = true; burst(0.25, 3000, 0.3, 'highpass'); }
   beamLoop(true);
   if (m._eyeMat) m._eyeMat.opacity = 1;
@@ -296,20 +303,69 @@ const _hook = Player.prototype.fireHook;
 Player.prototype.fireHook = function () { if (H.on && !this.inCar) { if (this.swing) endSwing(this); else startSwing(this); return; } return _hook.call(this); };
 addEventListener('keyup', e => { if (e.code === 'KeyX' && G.player?.swing) endSwing(G.player); });
 
+// ---------------------------------------------------------------- SUPER SOCO, SUPER PULO, SUPERVELOCIDADE
+let socoCd = 0;
+function superSoco(P) {
+  if (G.t < socoCd) return; socoCd = G.t + 0.55;
+  const m = P.model, f = new V(Math.sin(G.camYaw + Math.PI), 0, Math.cos(G.camYaw + Math.PI));
+  P.yaw = Math.atan2(f.x, f.z); playClip(m, Math.random() < 0.5 ? 'Cross' : 'Jab', 0.08, 1.4);
+  const c = P.pos.clone().addScaledVector(f, 1.6).setY(P.pos.y + 1.2);
+  burst(0.35, 160, 0.9, 'lowpass'); burst(0.12, 1800, 0.4);
+  G.shake = Math.max(G.shake || 0, 0.45);
+  for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2; FX.smoke({ pos: c.clone(), vel: new V(Math.cos(a) * 9, rand(-0.5, 1), Math.sin(a) * 9).addScaledVector(f, 6), color: 0xcfefff, size: 0.4, endSize: 1.6, life: 0.45, alpha: 0.55, drag: 3 }); }
+  let acertou = false;
+  for (const a of G.actors) {
+    if (a.dead) continue; const d = a.pos.clone().sub(P.pos); d.y = 0; const dist = d.length(); if (dist > 4.5) continue;
+    if (dist > 0.5 && d.normalize().dot(f) < 0.35) continue;
+    a.damage(a.K.boss ? 260 : 140, G.player); a._kb = { x: f.x * 34, z: f.z * 34, t: 0.35 }; acertou = true;
+  }
+  for (const c2 of G.cars || []) {
+    if (c2.wreck || c2 === P.inCar || c2.heli) continue; const d = c2.pos.clone().sub(P.pos); d.y = 0; const dist = d.length(); if (dist > c2.radius + 2.6 || d.normalize().dot(f) < 0.3) continue;
+    c2.damage(220, G.player); c2.speed = 0; c2.yaw += rand(-0.8, 0.8); c2.pos.addScaledVector(f, 6); acertou = true; // carro voa para trás
+    for (let i = 0; i < 14; i++) G.spawnSpark?.(c2.pos.clone().setY(1));
+  }
+  for (const pr of G.mp?.list?.() || []) { const d = Math.hypot(pr.pos.x - c.x, pr.pos.z - c.z); if (!pr.dead && d < 3.5) G.mp.hit(pr, 60, 'superSoco'); }
+  if (acertou) { G.onHitMarker?.(); G.slowmo = 0.35; setTimeout(() => { if (G.slowmo === 0.35) G.slowmo = 1; }, 140); }
+}
+function superPulo(P) {
+  P.vy = 24; burst(0.5, 220, 0.6, 'lowpass', 90); // pulo normal (7,5) vira pulo de 13 m
+  for (let i = 0; i < 16; i++) FX.smoke({ pos: P.pos.clone().add(new V(rand(-0.6, 0.6), 0.1, rand(-0.6, 0.6))), vel: new V(rand(-6, 6), rand(0.5, 2), rand(-6, 6)), color: 0xa89f8e, size: 0.5, endSize: 2.2, life: 0.9, alpha: 0.45, drag: 2 });
+}
+function superVelocidade(P, dt) {
+  P._zRun = Math.min(1, (P._zRun || 0) + dt * 4);
+  const k = G.keys, cf = new V(Math.sin(G.camYaw + Math.PI), 0, Math.cos(G.camYaw + Math.PI)), cr = new V(-cf.z, 0, cf.x);
+  const mv = cf.multiplyScalar((k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)).add(cr.multiplyScalar((k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0)));
+  if (mv.lengthSq() < 0.01) return; mv.normalize();
+  P.pos.addScaledVector(mv, 30 * P._zRun * dt); collideCircle(P.pos, 0.4, P.pos.y + 0.05, true);
+  P.yaw = Math.atan2(mv.x, mv.z);
+  // rastro: cópias azuladas e vento
+  if (Math.random() < dt * 40) spawnParticle({ pos: P.pos.clone().add(new V(rand(-0.3, 0.3), rand(0.3, 1.8), rand(-0.3, 0.3))), vel: mv.clone().multiplyScalar(-4), color: 0x9fe8ff, size: 0.12, life: 0.3 });
+  if (Math.random() < dt * 12) FX.smoke({ pos: P.pos.clone().setY(P.pos.y + 0.1), vel: mv.clone().multiplyScalar(-3).add(new V(0, 1, 0)), color: 0xb5ab98, size: 0.4, endSize: 1.8, life: 0.8, alpha: 0.35 });
+  windLoop(0.6 * P._zRun); G.cameraFovKick = 0.7 * P._zRun;
+  // atropela quem estiver no caminho
+  for (const a of G.actors) if (!a.dead && Math.hypot(a.pos.x - P.pos.x, a.pos.z - P.pos.z) < 1.2) { a.damage(90, G.player); a._kb = { x: mv.x * 25, z: mv.z * 25, t: 0.3 }; }
+}
 // ---------------------------------------------------------------- liga no jogador
 const _upd = Player.prototype.update;
 Player.prototype.update = function (dt) {
   const off = !H.on || this.inCar || this.dead || this.ride || G.shopOpen || G.interior;
   if (off) { if (this.flying) stopFly(this); if (this.swing) endSwing(this); stopBeam(this); if (this.model?._cape) capeStep(this.model, (this.hv?.length?.() || 0), 0); return _upd.call(this, dt); }
-  if (this.flying) { const M = G.mouse; if (M.right && M.down) beamUpdate(this, dt); else stopBeam(this); return flyUpdate(this, dt); }
+  const dragao = H.skin && H.skin !== 'trovao';
+  const ataque = (M0, dt0) => { if (dragao) { stopBeam(this); G.fogoDragao?.(this, dt0); } else { G.pararFogo?.(); beamUpdate(this, dt0); } };
+  if (this.flying) { const M = G.mouse; if (M.right && M.down || (dragao && M.down)) ataque(M, dt); else { stopBeam(this); G.pararFogo?.(); } const r = flyUpdate(this, dt); G.posFormaDragao?.(this, dt); return r; }
   if (this.swing) { stopBeam(this); return swingUpdate(this, dt); }
-  const M = G.mouse;
-  if (M.right && M.down) { M.down = false; _upd.call(this, dt); M.down = true; beamUpdate(this, dt); } // mirando + clique = raio (não atira com a arma)
-  else { stopBeam(this); _upd.call(this, dt); }
-  capeStep(this.model, this.hv?.length?.() || 0, 0);
+  const M = G.mouse, k = G.keys;
+  const noChao = this.pos.y <= groundAt(this.pos.x, this.pos.z, this.pos.y + 0.3) + 0.05;
+  if (M.right && M.down) { M.down = false; _upd.call(this, dt); M.down = true; ataque(M, dt); } // mirando + clique = raio/fogo (não atira com a arma)
+  else if (M.down && !G.fp) { M.down = false; stopBeam(this); G.pararFogo?.(); _upd.call(this, dt); M.down = true; superSoco(this); } // [battle] clique sem mirar = SUPER SOCO
+  else { stopBeam(this); G.pararFogo?.(); const vy0 = this.vy; _upd.call(this, dt); if (noChao && vy0 <= 0 && this.vy > 6 && this.vy < 9) superPulo(this); }
+  // [battle] Z segurado = SUPERVELOCIDADE correndo
+  if (k.KeyZ && !this.swim) superVelocidade(this, dt); else this._zRun = Math.max(0, (this._zRun || 0) - dt * 3);
+  capeStep(this.model, (this.hv?.length?.() || 0) + (this._zRun || 0) * 30, 0);
+  G.posFormaDragao?.(this, dt);
 };
 // quando volta para o normal, garante a pose em pé
 onFrame(() => { const P = G.player; if (P && !P.flying && !P.swing && P.model && (P.model.root.rotation.x || P.model.root.rotation.z) && !P.inCar) { P.model.root.rotation.x = 0; P.model.root.rotation.z = 0; P.model.body.position.y = 0; } });
 // FOV abre na supervelocidade
 let fovAdd = 0; // só mexe no FOV o tanto que ele mesmo somou (não atrapalha a luneta do sniper)
-onFrame(dt => { const cam = G.camera; if (!cam) return; const want = G.player?.flying ? (G.cameraFovKick || 0) * 22 : 0; const nv = fovAdd + (want - fovAdd) * Math.min(1, dt * 3); if (Math.abs(nv - fovAdd) > 0.01) { cam.fov += nv - fovAdd; fovAdd = nv; cam.updateProjectionMatrix(); } });
+onFrame(dt => { const cam = G.camera; if (!cam) return; const want = G.player?.flying || (G.player?._zRun > 0.05) ? (G.cameraFovKick || 0) * 22 : 0; const nv = fovAdd + (want - fovAdd) * Math.min(1, dt * 3); if (Math.abs(nv - fovAdd) > 0.01) { cam.fov += nv - fovAdd; fovAdd = nv; cam.updateProjectionMatrix(); } });

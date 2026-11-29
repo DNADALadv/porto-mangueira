@@ -97,7 +97,7 @@ export const KINDS = {
   zumbi:   { hp: 60, speed: 2, run: 3.6, radius: 0.45, hostile: true, melee: 12, reach: 1.6, reward: 20 },
   onca:    { hp: 90, speed: 4, run: 9.5, radius: 0.8, hostile: true, melee: 15, reach: 2.2, reward: 80 },
   jacare:  { hp: 140, speed: 2, run: 5.5, radius: 0.9, hostile: true, melee: 22, reach: 2.8, reward: 100 },
-  dino:    { hp: 900, speed: 3, run: 7.5, radius: 1.6, hostile: true, melee: 35, reach: 4.2, reward: 600, scale: 1.4, carSmash: true },
+  dino:    { hp: 900, speed: 3, run: 7.5, radius: 1.6, hostile: true, melee: 35, reach: 4.2, reward: 600, scale: 1.4, carSmash: true, qa: 'trex' }, // [battle] T-rex de verdade (animado)
   fantasma:  { hp: 80, speed: 2.4, run: 4.4, radius: 0.6, hostile: true, melee: 7, reach: 1.9, reward: 90, monster: true }, // [fantasma] mais lento e mais fraco (antes 3.5/7.5 e 14)
   esqueleto: { hp: 75, speed: 3, run: 6.8, radius: 0.5, hostile: true, melee: 15, reach: 1.9, reward: 80, monster: true },
   zumbi3d:   { hp: 110, speed: 2, run: 4.6, radius: 0.55, hostile: true, melee: 18, reach: 1.9, reward: 90, monster: true, model: 'zumbi' },
@@ -110,6 +110,10 @@ export const KINDS = {
   cachorro: { hp: 40, speed: 1.6, run: 7, radius: 0.4, hostile: false, animal: true, qa: 'dog', timid: 0 },
   gato:     { hp: 18, speed: 1.1, run: 6.5, radius: 0.25, hostile: false, animal: true, qa: 'cat', timid: 5 },
   raposa:   { hp: 35, speed: 1.4, run: 8, radius: 0.4, hostile: false, animal: true, qa: 'fox', timid: 14 },
+  alce:     { hp: 140, speed: 1.4, run: 10, radius: 0.9, hostile: false, animal: true, qa: 'alce', timid: 16, montaria: true },
+  corca:    { hp: 60, speed: 1.3, run: 10.5, radius: 0.6, hostile: false, animal: true, qa: 'corca', timid: 18, montaria: true },
+  burro:    { hp: 120, speed: 1.2, run: 7, radius: 0.8, hostile: false, animal: true, qa: 'burro', timid: 0, montaria: true },
+  urso:     { hp: 320, speed: 1.4, run: 9, radius: 0.9, hostile: true, aggro: 16, animal: true, qa: 'urso', melee: 30, reach: 2.4, reward: 150 },
   lobo:     { hp: 75, speed: 1.8, run: 8.6, radius: 0.55, hostile: true, animal: true, qa: 'wolf', melee: 12, reach: 1.9, reward: 60 },
   chefao:  { hp: 4500, speed: 3, run: 6.5, radius: 3.2, hostile: true, melee: 55, reach: 8, reward: 3000, scale: 2.8, carSmash: true, boss: true },
 };
@@ -121,7 +125,7 @@ export class Actor {
     Object.assign(this, { kind, K, hp: K.hp * (opts.hpMul || 1), maxHp: K.hp * (opts.hpMul || 1), radius: K.radius * (K.scale || 1), dead: false, deadT: 0, yaw: rand(0, 6.28), phase: rand(0, 6), fireCd: rand(0.5, 1.5), meleeCd: 0, state: 'idle', target: null, owner: opts.owner || null, bubbleT: 0 });
     this.pos = new THREE.Vector3(x, 0, z); this.vel = new THREE.Vector3();
     if (K.qa && hasQA(K.qa)) this.model = buildQAnimal(K.qa);
-    else if (K.qa) this.model = buildAnimal('onca');
+    else if (K.qa) this.model = buildAnimal(kind === 'dino' ? 'dino' : 'onca');
     else if (K.monster && hasMonster(K.model || kind)) this.model = buildMonster(K.model || kind);
     else if (K.monster) this.model = buildAnimal('onca');
     else if (['onca', 'jacare', 'dino', 'chefao'].includes(kind)) this.model = buildAnimal(kind);
@@ -180,7 +184,7 @@ export class Actor {
   update(dt) {
     const m = this.model, P = G.player;
     if (this.bubbleT > 0 && (this.bubbleT -= dt) <= 0 && this.bubble) { m.root.remove(this.bubble); this.bubble = null; }
-    if (this.dead && m.qa) { this.deadT += dt; animateQA(m, 0, 1, false, true, false, dt); if (this.deadT > 18) m.root.position.y -= dt * 0.5; return; }
+    if (this.dead && m.qa) { this.deadT += dt; animateQA(m, 0, 1, false, true, false, dt); if (!m.actions.death) m.body.rotation.z = Math.min(1.5, m.body.rotation.z + dt * 2.5); /* sem animação de morte: tomba de lado */ if (this.deadT > 18) m.root.position.y -= dt * 0.5; return; }
     if (this.dead) {
       this.deadT += dt;
       m.body.rotation.x = Math.max(m.body.rotation.x - dt * 5, -Math.PI / 2); m.body.position.y = Math.min(m.body.position.y + dt * 2, 0.35 * (this.K.scale || 1));
@@ -191,7 +195,7 @@ export class Actor {
     const target = P.inCar ? P.inCar.pos : P.pos;
     const dx = target.x - this.pos.x, dz = target.z - this.pos.z, d = Math.hypot(dx, dz);
     if (this.stay) { speed = 0; }
-    else if (this.hostile && !P.dead && !G.interior && d < (this.K.boss ? 400 : 140)) {
+    else if (this.hostile && !P.dead && !G.interior && !this.ridden && d < (this.K.aggro || (this.K.boss ? 400 : 140))) {
       const want = Math.atan2(dx, dz);
       this.yaw += angleDiff(this.yaw, want) * Math.min(1, dt * 6);
       if (this.K.ranged) {

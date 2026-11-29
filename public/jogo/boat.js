@@ -99,15 +99,24 @@ export class Boat {
 
 // píer de madeira saindo da praia, com lanchas amarradas dos dois lados
 export function buildPier(x) {
-  const wood = new THREE.MeshStandardMaterial({ color: 0x7a5636, roughness: 0.85 }), post = new THREE.MeshStandardMaterial({ color: 0x4b3523, roughness: 0.9 });
+  // [battle] tábuas de madeira de verdade (desenhadas): veios, juntas, pregos e desgaste
+  const tc = document.createElement('canvas'); tc.width = 256; tc.height = 512; const tx = tc.getContext('2d');
+  for (let i = 0; i < 8; i++) { const v = 95 + Math.random() * 30; tx.fillStyle = `rgb(${v + 30},${v},${v - 30})`; tx.fillRect(i * 32, 0, 32, 512);
+    for (let k = 0; k < 40; k++) { tx.strokeStyle = `rgba(50,30,15,${Math.random() * 0.25})`; tx.beginPath(); const xx = i * 32 + Math.random() * 32; tx.moveTo(xx, 0); tx.bezierCurveTo(xx + rand(-4, 4), 170, xx + rand(-4, 4), 340, xx + rand(-3, 3), 512); tx.stroke(); }
+    tx.fillStyle = 'rgba(20,12,6,.8)'; tx.fillRect(i * 32, 0, 2, 512); for (let y = 30; y < 512; y += 128) { tx.fillStyle = '#2a2a2a'; tx.fillRect(i * 32 + 6, y, 3, 3); tx.fillRect(i * 32 + 23, y, 3, 3); } }
+  for (let k = 0; k < 60; k++) { tx.fillStyle = `rgba(230,230,220,${Math.random() * 0.12})`; tx.fillRect(Math.random() * 256, Math.random() * 512, 20, 40); } // madeira desbotada pelo sol
+  const wt = new THREE.CanvasTexture(tc); wt.colorSpace = THREE.SRGBColorSpace; wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.anisotropy = 8;
+  const wood = new THREE.MeshStandardMaterial({ map: wt, roughness: 0.8 }), post = new THREE.MeshStandardMaterial({ color: 0x4b3523, roughness: 0.9 });
   // começa na areia seca e vai até a água funda
   let z0 = HALF + 20; while (terrainH(x, z0) > WATER_Y + 0.3 && z0 < HALF + 200) z0 += 1;
   let z1 = z0; while (WATER_Y - terrainH(x, z1) < 2.6 && z1 < HALF + 300) z1 += 1; z1 += 26;
   const len = z1 - z0, deck = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, len), wood);
-  deck.position.set(x, 1.3, (z0 + z1) / 2); deck.castShadow = deck.receiveShadow = true; G.scene.add(deck);
-  const pg = new THREE.CylinderGeometry(0.18, 0.2, 6, 8), n = Math.floor(len / 4);
+  wt.repeat.set(1, len / 8); deck.position.set(x, 1.3, (z0 + z1) / 2);
+  // guarda-corpo de corda nos dois lados e luminárias
+  { const rope = new THREE.MeshStandardMaterial({ color: 0xd8c49a, roughness: 0.9 }); for (const sx of [-1.9, 1.9]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 6).rotateX(Math.PI / 2), rope); r.position.set(x + sx, 2.35, (z0 + z1) / 2); G.scene.add(r); } } deck.castShadow = deck.receiveShadow = true; G.scene.add(deck);
+  const pg = new THREE.CylinderGeometry(0.15, 0.2, 7.2, 8), n = Math.floor(len / 4);
   const im = new THREE.InstancedMesh(pg, post, (n + 1) * 2), mm = new THREE.Matrix4();
-  for (let i = 0; i <= n; i++) for (const s of [0, 1]) { mm.makeTranslation(x + (s ? 1.9 : -1.9), -1.6, z0 + i * 4); im.setMatrixAt(i * 2 + s, mm); }
+  for (let i = 0; i <= n; i++) for (const s of [0, 1]) { mm.makeTranslation(x + (s ? 1.9 : -1.9), -1.0, z0 + i * 4); im.setMatrixAt(i * 2 + s, mm); }
   im.castShadow = true; G.scene.add(im);
   // dá para andar no píer (chão a 1,45 m)
   (G.world.platforms ||= []).push({ x0: x - 2, x1: x + 2, z0, z1, h: 1.45 });

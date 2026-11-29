@@ -1,6 +1,7 @@
 // Motor do jogo: render 3D, câmera, controles, sons sintetizados, partículas e utilidades.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -268,6 +269,7 @@ export function updateSky(dt) {
 const gltfLoader = new GLTFLoader(), texLoader = new THREE.TextureLoader();
 // o modelo do carro vem compactado (Draco)
 const draco = new DRACOLoader(); draco.setDecoderPath('/vendor/three-addons/libs/draco/gltf/'); gltfLoader.setDRACOLoader(draco);
+gltfLoader.setMeshoptDecoder(MeshoptDecoder); // [battle] modelos novos vêm comprimidos com meshopt (bem menores)
 export const ASSETS = { tex: {}, gltf: {} };
 export function loadTexture(name, url, { repeat = 1, srgb = false } = {}) {
   return new Promise(res => texLoader.load(url, t => {

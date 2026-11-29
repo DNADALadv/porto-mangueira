@@ -58,8 +58,8 @@ G.applySpray = (player, dir, W, id) => {
   W.spread = W._base * k + (run && id !== 'escopeta' ? 0.012 : 0);
   // recuo em padrão
   const P = PATTERNS[id];
-  if (P) {
-    const i = Math.min(S.n, P.up.length - 1);
+  if (P && S.n > 0) { // [battle] 1º tiro exato na mira; o recuo começa no 2º
+    const i = Math.min(S.n - 1, P.up.length - 1);
     S.upAcc += P.up[i]; S.sideAcc = P.side(S.n);
     const up = Math.min(S.upAcc, 0.12), side = S.sideAcc;
     _r.crossVectors(dir, _up).normalize();

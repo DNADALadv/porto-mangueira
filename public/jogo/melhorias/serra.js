@@ -7,9 +7,11 @@ import { spawnActor } from '../actors.js';
 import { onFrame } from './fx.js';
 
 // ---------------------------------------------------------------- animais (Quaternius CC0)
-const QA = ['horse', 'cow', 'alpaca', 'dog', 'cat', 'fox', 'wolf'];
+const QA = ['alpaca', 'dog', 'cat', 'fox', 'wolf'];
+// [battle] cavalo, vaca, alce, urso, corça, burro e T-rex realistas (Sketchfab CC BY) — o resto continua Quaternius
+const REAIS = { horse: 'cavalo', cow: 'vaca', alce: 'alce', urso: 'urso', corca: 'corca', burro: 'burro', trex: 'trex' };
 let qaReady = false;
-Promise.all(QA.map(k => loadGLTF('qa_' + k, `assets/animais/${k}.glb`))).then(() => { qaReady = true; });
+Promise.all([...QA.map(k => loadGLTF('qa_' + k, `assets/animais/${k}.glb`)), ...Object.entries(REAIS).map(([k, f]) => loadGLTF('qa_' + k, `assets/novos/${f}.glb`))]).then(() => { qaReady = true; });
 
 // ---------------------------------------------------------------- texturas desenhadas
 function canvasTex(w, h, draw, repeat) {
@@ -205,7 +207,7 @@ function populate() {
     const [p1, p2, p3] = G.vilaPastos || [];
     if (p1) while (count('vaca') < 4) add('vaca', p1.x + rand(-6, 6), p1.z + rand(-6, 6), p1);
     if (p2) while (count('cavalo') < 3) add('cavalo', p2.x + rand(-6, 6), p2.z + rand(-6, 6), p2);
-    if (p3) while (count('alpaca') < 3) add('alpaca', p3.x + rand(-6, 6), p3.z + rand(-4, 4), p3);
+    if (p3) while (count('burro') < 3) add('burro', p3.x + rand(-6, 6), p3.z + rand(-4, 4), p3);
     while (count('cachorro') < 2) add('cachorro', VILA.x + rand(-15, 15), VILA.z + rand(-15, 15), { x: VILA.x, z: VILA.z, r: 30 });
     while (count('gato') < 2) add('gato', VILA.x + rand(-20, 20), VILA.z + rand(-20, 20), { x: VILA.x, z: VILA.z, r: 34 });
   }
@@ -215,6 +217,9 @@ function populate() {
   if (qaReady && !city && dv > 120) {
     const away = () => { for (let k = 0; k < 10; k++) { const a = rand(0, 6.28), r = rand(45, 90), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (Math.abs(x) > HALF + 20 || z < -HALF - 20) return { x, z }; } return null; };
     if (count('raposa') < 2) { const q = away(); if (q) add('raposa', q.x, q.z, { x: q.x, z: q.z, r: 30 }); }
+    // [battle] bichos soltos na mata: manada de alces e corças, urso de vez em quando
+    if (count('alce') + count('corca') < 5) { const q = away(); if (q) { const n = 2 + Math.floor(Math.random() * 3); for (let k = 0; k < n; k++) add(Math.random() < 0.45 ? 'alce' : 'corca', q.x + rand(-6, 6), q.z + rand(-6, 6), { x: q.x, z: q.z, r: 35 }); } }
+    if (count('urso') < 1 && Math.random() < 0.25) { const q = away(); if (q) add('urso', q.x, q.z, { x: q.x, z: q.z, r: 30 }); }
     if (G.night > 0.6 && count('lobo') < 3 && G.settings?.monstrosHorario !== 'nunca') { const q = away(); if (q) for (let k = 0; k < 3; k++) add('lobo', q.x + rand(-4, 4), q.z + rand(-4, 4), { x: q.x, z: q.z, r: 40 }); }
   }
   // cidade: cães e gatos de rua pelas calçadas

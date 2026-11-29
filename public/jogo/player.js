@@ -14,6 +14,7 @@ import { updateViewmodel, viewmodelKick, viewmodelMuzzle } from './viewmodel.js'
 function SEAT(c) {
   // a animação "dirigindo" tem o quadril 0,95 m acima dos pés (cadeira alta): desce até o banco de cada veículo
   if (c.T.bike) return { x: 0, y: -0.12, z: -0.25 };
+  if (c.boat && c.jet) return { x: 0, y: 0.25, z: -0.35 }; // [battle] jet-ski: montado no meio
   if (c.boat) return { x: 0.45, y: 0.3, z: -0.05 };
   if (c.T.bus) return { x: 0.75, y: 0.35, z: c.T.l / 2 - 1.5 };
   // carro: mede a altura real do modelo uma vez (picape alta, SUV, sedã baixo) e põe o quadril a ~40% dela
@@ -231,11 +232,11 @@ export class Player {
     if (M.down && W.melee && !this.swim && this.fireCd <= 0 && G.combo) { this.fireCd = G.combo.ataque(this, this.weapon); this.aimT = 0.5; } // [combate] soco/machado viram combo
     else if (M.down && !this.swim && this.fireCd <= 0 && this.reloading <= 0 && (W.melee || inMag > 0)) {
       this.fireCd = W.rate; this.aimT = W.melee ? 0.5 : 1.2; if (W.swing) this.swingT = W.swing;
-      const dir = this.aimDir();
-      G.applySpray?.(this, dir, W, this.weapon); // [melhorias] recuo em padrão (CS) + imprecisão andando/pulando
-      // o tiro sai do cano da arma que está na mão
+      // o tiro sai do cano da arma que está na mão, na direção exata do ponto que está no centro da mira
       const fpm = G.fp ? viewmodelMuzzle() : null;
       const origin = fpm ? fpm.getWorldPosition(new THREE.Vector3()) : m.muzzle ? m.muzzle.getWorldPosition(new THREE.Vector3()) : this.pos.clone().setY(this.pos.y + 1.5).addScaledVector(new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)), 0.6);
+      const dir = this.aimDir(W.melee ? null : origin);
+      G.applySpray?.(this, dir, W, this.weapon); // [melhorias] recuo em padrão (CS) + imprecisão andando/pulando
       shoot(this, origin, dir, this.weapon);
       if (!W.melee) {
         G.muzzleFlash?.(origin, this.weapon);
@@ -301,13 +302,23 @@ export class Player {
     updateViewmodel(dt, this, false, false); this.updateCamera(dt);
   }
   // direção do tiro: do centro da tela para frente, ajustada pelo que a câmera enxerga
-  aimDir() {
+  // [battle] ponto exato que está no centro da mira: prédio, chão, pessoa, bicho, carro ou amigo (o que vier primeiro)
+  aimPoint() {
     const cam = G.camera, dir = new THREE.Vector3(); cam.updateMatrixWorld(); cam.getWorldDirection(dir);
-    const from = cam.position.clone();
-    let t = rayBlock(from, dir, 200); if (!isFinite(t)) t = 120;
-    const aimPoint = from.addScaledVector(dir, Math.max(t, 6));
-    const origin = this.pos.clone().setY(this.pos.y + 1.7);
-    return aimPoint.sub(origin).normalize();
+    const from = cam.position.clone(), c = new THREE.Vector3();
+    let t = rayBlock(from, dir, 300); if (!isFinite(t)) t = 300;
+    if (dir.y < -0.001) { const tg = (from.y - groundAt(from.x + dir.x * 20, from.z + dir.z * 20, from.y)) / -dir.y; if (tg > 0 && tg < t) t = tg; }
+    const sph = (x, y, z, r) => { const ox = from.x - x, oy = from.y - y, oz = from.z - z, b = ox * dir.x + oy * dir.y + oz * dir.z, cc = ox * ox + oy * oy + oz * oz - r * r, h = b * b - cc; if (h < 0) return Infinity; const tt = -b - Math.sqrt(h); return tt > 2 ? tt : Infinity; };
+    for (const a of G.actors) if (!a.dead) { const s = a.K.scale || 1; t = Math.min(t, sph(a.pos.x, a.pos.y + (a.model?.height || 1.7) * 0.55 * s, a.pos.z, Math.max(0.45, a.radius * 1.1))); }
+    for (const v of G.cars) if (v !== this.inCar && !v.wreck) t = Math.min(t, sph(v.pos.x, v.pos.y + 0.8, v.pos.z, v.radius * 0.7));
+    for (const pr of G.mp?.list?.() || []) if (!pr.dead) t = Math.min(t, sph(pr.pos.x, pr.pos.y + 1.1, pr.pos.z, 0.6));
+    return from.addScaledVector(dir, Math.max(t, 2));
+  }
+  // direção de quem atira (o cano da arma, ou a cabeça) até o ponto da mira — antes saía da cabeça e ignorava pessoas/carros,
+  // então de perto o tiro passava ao lado da cruz (a câmera fica atrás do ombro)
+  aimDir(from) {
+    const origin = from || this.pos.clone().setY(this.pos.y + 1.7);
+    return this.aimPoint().sub(origin).normalize();
   }
   // [acrobacia] pouso: v = velocidade de queda (m/s)
   land(v, roll) {
@@ -329,7 +340,7 @@ export class Player {
     cam.near = 0.15; G.scoped = false;
     const target = c ? c.pos.clone().setY(c.camY ?? (c.pos.y + (c.T.tank ? 3 : 1.8))) : this.pos.clone().setY(this.pos.y + 1.9);
     const IB = G.interior?.root?.userData.box;
-    const dist = c ? (c.heli ? 15 : c.T.bus ? 17 : c.T.tank ? 13 : c.T.bike ? 6.5 : 9.5) : IB ? (G.mouse.right ? 2.2 : 3) : (G.mouse.right ? 3.4 : 5.2 + Math.min(3.2, fast * 0.12)); // [acrobacia] rápido = câmera recua
+    const dist = c ? (c.heli ? 15 : c.T.bus ? 17 : c.T.tank ? 13 : c.T.bike ? 6.5 : 9.5) : IB ? (G.mouse.right ? 2.2 : 3) : (G.mouse.right ? 3.4 : 5.2 + Math.min(3.2, fast * 0.12)) + (c ? 0 : G.camExtra || 0); // [acrobacia] rápido = câmera recua • [battle] dragão = câmera longe
     if (c && !G.mouse.down && Math.abs(c.speed) > 3) G.camYaw += angleDiff(G.camYaw, c.yaw + Math.PI) * Math.min(1, dt * 2.5);
     const pitch = G.camPitch + (c ? 0.12 : 0);
     const off = new THREE.Vector3(Math.sin(G.camYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(G.camYaw) * Math.cos(pitch));
