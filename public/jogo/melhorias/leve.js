@@ -104,3 +104,48 @@ onFrame(dt => {
   if (!G.scene || (tVidro -= dt) > 0) return; tVidro = 2;
   G.scene.traverse(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) trocarVidro(m); });
 });
+
+// ---------------------------------------------------------------- MEMÓRIA DE VÍDEO + PREPARO DE SHADER
+// medido (Intel Iris, médio): com as texturas da cidade toda carregadas (~1,4 GB, quase tudo 1024x1024) a placa compartilhada
+// estoura a memória e o jogo cai para 3 FPS — e isso acontece aos poucos jogando (por isso "trava cada vez mais").
+// Aqui toda textura grande é reduzida ANTES de ir para a placa, conforme a qualidade (fora da linha principal: createImageBitmap).
+// 512 no baixo/médio = 4x menos memória (a nitidez do pós-processamento compensa); 1024 no alto; 2048 no ultra.
+const LIMITE_TEX = { baixo: 512, medio: 512, alto: 1024, ultra: 2048 };
+const TEX = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap', 'specularMap', 'clearcoatNormalMap', 'sheenColorMap', 'transmissionMap'];
+const TEX_K = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'];
+const reduzidas = new WeakMap(), emCurso = new WeakSet(), texAtual = new WeakSet(), matsVistos = new WeakSet(), chaves = new Set(), filaObj = [], naFilaObj = new WeakSet();
+let tScan = 0, emAndamento = 0;
+// tipo de shader (não cada material): só prepara quando aparece um tipo que ainda não existia, e só aquele objeto
+const chave = (m, o) => [m.type, ...TEX_K.map(k => m[k] ? 1 : 0), m.vertexColors ? 1 : 0, m.transparent ? 1 : 0, m.alphaTest > 0 ? 1 : 0, m.side, m.flatShading ? 1 : 0, o.isSkinnedMesh ? 1 : 0, o.isInstancedMesh ? 1 : 0, o.morphTargetInfluences ? 1 : 0, m.defines ? JSON.stringify(m.defines) : ''].join('');
+function reduzir(t, lim) {
+  const src = t.source, img = src?.data; if (!img || t.isRenderTargetTexture || t.isCanvasTexture || t.isVideoTexture || t.isDataTexture || t.isCompressedTexture) return;
+  const w = img.width || 0, h = img.height || 0;
+  if (reduzidas.has(src) && !texAtual.has(t) && !emCurso.has(src)) { texAtual.add(t); if (reduzidas.get(src) === lim) { t.needsUpdate = true; return; } } // outra textura com a mesma imagem
+  if (Math.max(w, h) <= lim) return;
+  if (reduzidas.get(src) === lim || emCurso.has(src)) return; reduzidas.set(src, lim); emCurso.add(src);
+  if (typeof createImageBitmap !== 'function' || !(img instanceof ImageBitmap || img instanceof HTMLImageElement || img instanceof HTMLCanvasElement)) return;
+  const k = lim / Math.max(w, h), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
+  emAndamento++;
+  // ImageBitmap ignora o flipY do WebGL: imagem comum (flipY=true) já sai virada no bitmap
+  const virar = t.flipY && !(img instanceof ImageBitmap);
+  createImageBitmap(img, { resizeWidth: nw, resizeHeight: nh, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: virar ? 'flipY' : 'from-image' })
+    .then(bmp => { if (src.data !== img) { bmp.close?.(); return; } if (virar) t.flipY = false; src.data = bmp; t.needsUpdate = true; texAtual.add(t); if (img instanceof ImageBitmap) img.close?.(); })
+    .catch(() => {}).finally(() => { emAndamento--; emCurso.delete(src); });
+}
+onFrame(dt => {
+  const R = G.renderer; if (!R || !G.scene) return;
+  if ((tScan -= dt) > 0 || emAndamento > 8) return;
+  tScan = 1.5; const lim = LIMITE_TEX[G.settings?.qualidade] || 512;
+  G.scene.traverse(o => {
+    if (!o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!matsVistos.has(m)) { matsVistos.add(m); const k = chave(m, o); if (!chaves.has(k)) { chaves.add(k); if (G.started && !naFilaObj.has(o)) { naFilaObj.add(o); filaObj.push(o); } } }
+      for (const k in m) { if (k[0] === '_' || !/map$/i.test(k)) continue; const t = m[k]; if (t?.isTexture) reduzir(t, lim); } // todos os mapas (inclusive especular/verniz dos carros)
+    }
+  });
+});
+onFrame(() => { // shader de um tipo novo: prepara só aquele objeto (não a cena inteira), 1 por quadro
+  if (!filaObj.length || !G.camera || !G.renderer) return;
+  const o = filaObj.shift(); naFilaObj.delete(o); if (!o.parent) return;
+  try { G.renderer.compile(o, G.camera, G.scene); } catch {}
+});

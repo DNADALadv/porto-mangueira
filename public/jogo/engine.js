@@ -256,8 +256,11 @@ export function updateSky(dt) {
   G.sky.position.set(p.x, 0, p.z);
   // reflexos: refaz o mapa de ambiente quando o sol mexe bastante
   envT -= dt;
-  if (envT <= 0 && Math.abs(G.dayTime - lastEnvSun) > 0.004) {
-    envT = 1.5; lastEnvSun = G.dayTime;
+  // [desempenho] refazer o reflexo do céu custa um "mini quadro" inteiro (6 fotos do céu + borrão): antes a cada ~6 s = engasgo periódico.
+  // Agora só quando o céu muda de verdade (fim de tarde, noite): o reflexo continua acompanhando, só que sem travar
+  const leveQ = S.qualidade === 'baixo' || S.qualidade === 'medio';
+  if (envT <= 0 && Math.abs(G.dayTime - lastEnvSun) > (leveQ ? 0.02 : 0.008)) {
+    envT = leveQ ? 12 : 4; lastEnvSun = G.dayTime;
     const eu = G.envSky.material.uniforms;
     for (const k of Object.keys(su)) { if (!eu[k]) continue; if (su[k].value?.copy) eu[k].value.copy(su[k].value); else eu[k].value = su[k].value; }
     const rt = G.pmrem.fromScene(G.envScene, 0, 0.1, 2000);

@@ -803,8 +803,10 @@ export function buildWorld() {
     lamps.forEach((p, i) => { _m4.compose(_v.set(p.x + Math.sin(p.r || 0) * 0.0, 7.05, p.z), _q.identity(), _s.set(1, 1, 1)); W.bulbs.setMatrixAt(i, _m4); });
     W.bulbs.count = lamps.length; W.bulbs.instanceMatrix.needsUpdate = true;
     // luz real nos postes: só à noite e só a quantidade que a qualidade permite (cada luz pesa no PC)
-    const allowed = (G.night || 0) > 0.35 ? (W.lampAllowed ?? 2) : 0;
-    W.lampLights.forEach((l, i) => { const p = lamps[i]; const on = !!p && i < allowed; if (l.visible !== on) l.visible = on; if (on) { l.position.set(p.x, 6.6, p.z); l.intensity = (G.night || 0) * (55 + 35 * Math.min(1, (G.nightLift || 0) / Math.max(0.01, G.night || 0))); } });
+    // [desempenho] a QUANTIDADE de luzes fica fixa (a da qualidade): ligar/desligar mudava o nº de luzes da cena e a placa de vídeo
+    // recompilava o shader de TODOS os materiais (travada ao anoitecer/andar). Agora de dia a luz fica acesa com força 0.
+    const allowed = W.lampAllowed ?? 2, noite = (G.night || 0) > 0.35;
+    W.lampLights.forEach((l, i) => { const p = lamps[i]; const vis = i < allowed; if (l.visible !== vis) l.visible = vis; if (!vis) return; if (p) l.position.set(p.x, 6.6, p.z); l.intensity = noite && p ? (G.night || 0) * (55 + 35 * Math.min(1, (G.nightLift || 0) / Math.max(0.01, G.night || 0))) : 0; });
     // semáforos: os 40 mais perto, cor muda a cada 8 segundos
     const tl = W.tlPool.list.filter(p => !p.broken).map(p => [p, (p.x - cx) ** 2 + (p.z - cz) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, 40).map(a => a[0]);
     const phase = Math.floor(G.t / 8) % 2, col = new THREE.Color();

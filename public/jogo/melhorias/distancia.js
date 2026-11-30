@@ -22,7 +22,7 @@ function leve(m) {
 }
 // [desempenho] junta as peças de cada carro que usam o mesmo material (o fastback tinha 81 peças = 81 desenhos por carro).
 // As partes que se mexem sozinhas (cada roda, piloto da moto, torre do tanque, versões perto/longe) são juntadas à parte.
-const _inv = new THREE.Matrix4(), _mm = new THREE.Matrix4();
+const _inv = new THREE.Matrix4(), _mm = new THREE.Matrix4(), cacheJunto = new Map();
 function juntar(c) {
   const u = c.model.userData;
   const cont = new Set([u.body || c.model, ...(u.wheels || []), u.lod?.hi, u.lod?.lo, u.rider, u.turret].filter(Boolean));
@@ -38,13 +38,22 @@ function juntar(c) {
       const k = o.material.uuid + '|' + o.castShadow + '|' + o.receiveShadow;
       if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(o);
     });
+    let gi = 0;
     for (const lista of grupos.values()) {
       if (lista.length < 2) continue;
+      // [battle] cache por modelo: o 2º carro do mesmo tipo só copia a malha já juntada (antes: 20-50 ms por carro que surgia = engasgo dirigindo)
+      const ck = c.type + '|' + (gi++) + '|' + lista.length + '|' + lista.map(o => o.name + o.geometry.attributes.position.count).join(',');
+      const pronto = cacheJunto.get(ck);
+      if (pronto) {
+        const m = new THREE.Mesh(pronto.clone(), lista[0].material); m.castShadow = lista[0].castShadow; m.receiveShadow = lista[0].receiveShadow; m.name = 'junto';
+        N.add(m); for (const o of lista) o.parent.remove(o); continue;
+      }
       const geos = lista.map(o => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(_mm.multiplyMatrices(_inv, o.matrixWorld)); return g; });
       const comuns = ['position', 'normal', 'uv', 'color'].filter(a => geos.every(g => g.attributes[a]));
       for (const g of geos) for (const a of Object.keys(g.attributes)) if (!comuns.includes(a)) g.deleteAttribute(a);
       let geo = null; try { geo = mergeGeometries(geos); } catch {}
       if (!geo) continue;
+      if (cacheJunto.size < 400) cacheJunto.set(ck, geo.clone());
       const m = new THREE.Mesh(geo, lista[0].material); m.castShadow = lista[0].castShadow; m.receiveShadow = lista[0].receiveShadow; m.name = 'junto';
       N.add(m); for (const o of lista) o.parent.remove(o);
     }
@@ -70,7 +79,7 @@ async function compilarTudo() {
     r.setRenderTarget(alvo); r.shadowMap.needsUpdate = true; r.render(G.scene, G.camera);
     // variante da noite: postes acesos (o shader muda com a quantidade de luzes; sem isso engasgava ao anoitecer)
     // (de 1 até o máximo de postes acesos que a qualidade permite, porque cada quantidade é um shader diferente)
-    const postes = (G.world?.lampLights || []).filter(l => !l.visible), max = Math.min(postes.length, G.world?.lampAllowed ?? 2);
+    const postes = [], max = 0; // [desempenho] o nº de luzes dos postes agora é fixo (world.js): não há variantes para preparar
     for (let k = 1; k <= max; k++) { postes.forEach((l, i) => (l.visible = i < k)); r.render(G.scene, G.camera); }
     postes.forEach(l => (l.visible = false));
   }

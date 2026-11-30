@@ -7,7 +7,7 @@ export const PRESETS = {
   baixo: { pixel: 0.75, shadowSize: 1024, shadowEvery: 3, post: true, semBloom: true, fxaa: true, nitidezExtra: 0.25, propsLeves: true, distLonge: 110, ao: false, reflexoAgua: false, lampLights: 0, pessoas: 12, transito: 8, props: 0.45, sombraPessoas: 0 },
   // [desempenho] médio medido no Intel Iris: sem oclusão (15 ms), bloom em meia resolução, FXAA (1 passada) e sombra a cada 3 quadros
   medio: { pixel: 1, shadowSize: 2048, shadowEvery: 3, post: true, ao: false, n8ao: false, fxaa: true, bloomMeio: true, propsLeves: true, distLonge: 150, reflexoAgua: false, lampLights: 2, pessoas: 18, transito: 12, props: 0.75, sombraPessoas: 25 },
-  alto:  { pixel: 1.25, shadowSize: 2048, shadowEvery: 2, post: true, ao: false, n8ao: 'half', distLonge: 220, aoSamples: 8, reflexoAgua: true, lampLights: 4, pessoas: 24, transito: 16, props: 1, sombraPessoas: 40 },
+  alto:  { pixel: 1.25, shadowSize: 2048, shadowEvery: 2, post: true, ao: false, n8ao: false, fxaa: true, bloomMeio: true, /* [desempenho] medido no Iris Xe: a oclusão (N8AO) + SMAA pesavam ~5 ms; ficam só no ultra */ distLonge: 220, aoSamples: 8, reflexoAgua: true, lampLights: 4, pessoas: 24, transito: 16, props: 1, sombraPessoas: 40 },
   // [qualidade] ultra: filtro anisotrópico máximo nas texturas e distância de desenho maior
   ultra: { pixel: 1.5, shadowSize: 4096, shadowEvery: 1, post: true, ao: true, n8ao: 'full', anisoMax: true, distLonge: 450, aoSamples: 16, reflexoAgua: true, lampLights: 6, pessoas: 30, transito: 20, props: 1, sombraPessoas: 60 },
 };
