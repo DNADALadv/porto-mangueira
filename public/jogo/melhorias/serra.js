@@ -235,7 +235,7 @@ let built = false;
 onFrame(dt => {
   if (!built && G.world && G.scene) {
     built = true;
-    try { const root = new THREE.Group(); root.name = 'serra'; G.scene.add(root); buildRoad(root); buildVila(root); G.serra = root; G.recompilar?.(); } catch (e) { console.warn('[serra]', e); }
+    try { const root = new THREE.Group(); root.name = 'serra'; G.scene.add(root); buildRoad(root); buildVila(root); G.serra = root; G.recompilar?.(); G.recoletarEstaticos?.(); } catch (e) { console.warn('[serra]', e); }
   }
   if ((spawnT -= dt) <= 0) { spawnT = 0.35; try { populate(); } catch (e) { console.warn('[serra] bichos', e); } }
   // noite: janelas e postes da vila acendem

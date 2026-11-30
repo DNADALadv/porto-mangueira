@@ -21,7 +21,7 @@ export const bus = {
 
 // ---------------------------------------------------------------- loop por quadro
 const frameHooks = [];
-export function onFrame(fn) { frameHooks.push(fn); }
+export function onFrame(fn) { frameHooks.push(fn); } G._hooks = frameHooks; /* testes de desempenho */
 let last = performance.now();
 function tick(now) {
   const raw = Math.min(0.05, (now - last) / 1000); last = now;

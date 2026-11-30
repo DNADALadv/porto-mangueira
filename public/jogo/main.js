@@ -22,7 +22,8 @@ import './melhorias/entrada.js'; // [battle] anda até a porta, abre e senta    
 import './melhorias/poderes.js'; // [battle] Trovão: voo, raio dos olhos, teia (tecla U)
 import './melhorias/membros.js'; // [battle] membros decepados (sangue forte)
 import './melhorias/online2.js';
-import './melhorias/herois.js';  // [battle] menu de heróis (U), dragões, dragão de montaria, domar e montar animais // [battle] atropelar/bater no amigo, carona (G), mesmo céu, voz (I)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
+import './melhorias/herois.js';
+import './melhorias/leve.js';    // [battle] desempenho: árvores/pedras longe não desenham, sem sombra delas no baixo/médio  // [battle] menu de heróis (U), dragões, dragão de montaria, domar e montar animais // [battle] atropelar/bater no amigo, carona (G), mesmo céu, voz (I)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
 import { initOnline, updateOnline } from './mp.js';
 import { pollGamepad } from './gamepad.js';
 import { updateInteriors } from './interiors.js';

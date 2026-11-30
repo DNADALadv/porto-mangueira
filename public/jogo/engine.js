@@ -171,8 +171,10 @@ export function dynamicResolution(rawDt) {
   if (dynT < 1.5) return; dynT = 0;
   let s = G.dynScale || 1;
   // [grafico] antes caía até 55% abaixo de 48 FPS (imagem borrada no Intel Iris); agora só abaixo de 30 FPS e no mínimo 80%
-  if (dynAvg > 34 && s > 0.8) s = Math.max(0.8, s - 0.05);         // abaixo de ~30 FPS: reduz um pouco
-  else if (dynAvg < 26 && s < 1) s = Math.min(1, s + 0.05);        // acima de ~38 FPS: volta a subir
+  // [desempenho] mira 60 FPS: abaixo de ~45 FPS reduz (até 70% no baixo/médio), acima de ~65 FPS volta a subir. A nitidez compensa
+  const q = G.settings?.qualidade, min = q === 'baixo' || q === 'medio' ? 0.7 : 0.8;
+  if (dynAvg > 22 && s > min) s = Math.max(min, s - 0.05);
+  else if (dynAvg < 15.5 && s < 1) s = Math.min(1, s + 0.05);
   if (s !== G.dynScale) {
     G.dynScale = s; const pr = (G.basePixel || 1) * s;
     G.renderer.setPixelRatio(pr); G.composer?.setPixelRatio?.(pr); G.composer?.setSize?.(innerWidth, innerHeight); ajustarNitidez();
@@ -237,7 +239,7 @@ export function updateSky(dt) {
   G.renderer.toneMappingExposure = (0.34 + G.night * (0.12 + 0.14 * NK)) * (S.brilho || 1); // [battle] noite escura de verdade (antes 2,4x o dia = tudo lavado), quem clareia é o luar e os postes
   const dusk = clamp(1 - Math.abs(h) * 5, 0, 1);
   G.scene.fog.color.copy(FOG_NIGHT).lerp(FOG_CITY, NK).lerp(G.raining ? FOG_RAIN : FOG_DAY, day).lerp(FOG_DUSK, dusk * 0.5 * rain);
-  G.scene.fog.density = (G.raining ? 0.0032 : G.interior ? 0 : 0.00085 + (G.camera ? Math.min(0.0006, Math.max(0, 40 - G.camera.position.y) * 0.000015) : 0)) / (S.distancia || 1); // névoa mais leve: as montanhas aparecem
+  G.scene.fog.density = (G.raining ? 0.0032 : G.interior ? 0 : 0.00085 + (G.camera ? Math.min(0.0006, Math.max(0, 40 - G.camera.position.y) * 0.000015) : 0)) / (S.distancia || 1) * ({ baixo: 1.9, medio: 1.45 }[S.qualidade] || 1); // névoa mais leve: as montanhas aparecem • [battle] baixo/médio: um pouco mais densa (esconde onde o cenário longe deixa de ser desenhado)
   // [sol] adaptação do olho: olhando para o sol, a exposição e o brilho (bloom) diminuem um pouco
   let deFrente = 0;
   if (G.camera && day > 0 && !G.interior) { G.camera.getWorldDirection(_camDir); deFrente = Math.pow(Math.max(0, _camDir.dot(sunDir)), 6) * day * (G.raining ? 0.3 : 1); }
