@@ -67,6 +67,11 @@ G.recompilar = () => { precisaCompilar = true; }; // [battle] modelos que carreg
 async function compilarTudo() {
   if (compilando || !G.renderer || !G.scene || !G.camera) return;
   compilando = true; precisaCompilar = false; const _t0 = performance.now(); // [battle] medição
+  // [desempenho] com compilação em paralelo disponível (leve.js): prepara a cena inteira SEM desenhar (não congela a tela).
+  // Antes: desenhar tudo de uma vez travava o jogo de 1 a 25 s no início e a cada modelo novo carregado
+  // [desempenho] com a compilação em paralelo do leve.js (cada tipo novo é preparado sozinho, sem congelar) isto não é mais
+  // necessário — e preparar a cena inteira de uma vez custava até 1 s de tela parada
+  if (G.shaderAssincrono) { compilando = false; return; }
   // o Chrome no Windows (ANGLE) só termina de preparar o shader quando DESENHA com ele: então desenha a cena inteira
   // uma vez numa imagem invisível de 64x64, com tudo à mostra (inclusive o que está longe ou escondido) e com sombra
   const r = G.renderer, mudou = [];

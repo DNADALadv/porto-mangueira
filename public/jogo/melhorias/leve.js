@@ -2,7 +2,7 @@
 // (desenhadas até 1,5 km, onde a névoa já esconde tudo) e da sombra delas. Aqui:
 //  • árvores/pedras fora da cidade além da distância da qualidade não são desenhadas;
 //  • no baixo/médio elas não projetam sombra (prédios, carros, pessoas e bichos continuam com sombra).
-import { G } from '../engine.js';
+import { G, THREE } from '../engine.js';
 import { HALF } from '../world.js';
 import { onFrame } from './fx.js';
 
@@ -117,35 +117,89 @@ const reduzidas = new WeakMap(), emCurso = new WeakSet(), texAtual = new WeakSet
 let tScan = 0, emAndamento = 0;
 // tipo de shader (não cada material): só prepara quando aparece um tipo que ainda não existia, e só aquele objeto
 const chave = (m, o) => [m.type, ...TEX_K.map(k => m[k] ? 1 : 0), m.vertexColors ? 1 : 0, m.transparent ? 1 : 0, m.alphaTest > 0 ? 1 : 0, m.side, m.flatShading ? 1 : 0, o.isSkinnedMesh ? 1 : 0, o.isInstancedMesh ? 1 : 0, o.morphTargetInfluences ? 1 : 0, m.defines ? JSON.stringify(m.defines) : ''].join('');
-function reduzir(t, lim) {
-  const src = t.source, img = src?.data; if (!img || t.isRenderTargetTexture || t.isCanvasTexture || t.isVideoTexture || t.isDataTexture || t.isCompressedTexture) return;
-  const w = img.width || 0, h = img.height || 0;
-  if (reduzidas.has(src) && !texAtual.has(t) && !emCurso.has(src)) { texAtual.add(t); if (reduzidas.get(src) === lim) { t.needsUpdate = true; return; } } // outra textura com a mesma imagem
-  if (Math.max(w, h) <= lim) return;
-  if (reduzidas.get(src) === lim || emCurso.has(src)) return; reduzidas.set(src, lim); emCurso.add(src);
-  if (typeof createImageBitmap !== 'function' || !(img instanceof ImageBitmap || img instanceof HTMLImageElement || img instanceof HTMLCanvasElement)) return;
-  const k = lim / Math.max(w, h), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
-  emAndamento++;
-  // ImageBitmap ignora o flipY do WebGL: imagem comum (flipY=true) já sai virada no bitmap
-  const virar = t.flipY && !(img instanceof ImageBitmap);
-  createImageBitmap(img, { resizeWidth: nw, resizeHeight: nh, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: virar ? 'flipY' : 'from-image' })
-    .then(bmp => { if (src.data !== img) { bmp.close?.(); return; } if (virar) t.flipY = false; src.data = bmp; t.needsUpdate = true; texAtual.add(t); if (img instanceof ImageBitmap) img.close?.(); })
-    .catch(() => {}).finally(() => { emAndamento--; emCurso.delete(src); });
-}
-onFrame(dt => {
-  const R = G.renderer; if (!R || !G.scene) return;
-  if ((tScan -= dt) > 0 || emAndamento > 8) return;
-  tScan = 1.5; const lim = LIMITE_TEX[G.settings?.qualidade] || 512;
-  G.scene.traverse(o => {
-    if (!o.material) return;
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!matsVistos.has(m)) { matsVistos.add(m); const k = chave(m, o); if (!chaves.has(k)) { chaves.add(k); if (G.started && !naFilaObj.has(o)) { naFilaObj.add(o); filaObj.push(o); } } }
-      for (const k in m) { if (k[0] === '_' || !/map$/i.test(k)) continue; const t = m[k]; if (t?.isTexture) reduzir(t, lim); } // todos os mapas (inclusive especular/verniz dos carros)
+// (o redutor durante o jogo foi trocado por arquivos já reduzidos em assets/leve — engine.js/loadGLTF: reduzir aqui travava ~2 s)
+
+// ---------------------------------------------------------------- SHADER SEM CONGELAR (compilação em paralelo)
+// medido (Iris Xe, D3D11): cada shader novo trava a tela ~250 ms, e ao apertar JOGAR eram centenas de uma vez (6 a 15 s parado).
+// Todo carro/pessoa/bicho/efeito/prédio de um tipo novo congelava a tela na 1ª vez que aparecia.
+// Agora, na hora de desenhar cada objeto: se o shader dele ainda não está pronto, a placa compila EM PARALELO
+// (KHR_parallel_shader_compile) e o objeto só aparece quando fica pronto — alguns quadros depois, sem travar nada.
+let paralelo = null;
+function instalar() {
+  const R = G.renderer; if (!R || !G.scene) return false;
+  if (R._battleAsync) return true;
+  R._battleAsync = true;
+  paralelo = !!R.getContext().getExtension('KHR_parallel_shader_compile') && typeof R.compile === 'function';
+  if (!paralelo) return true;
+  G.shaderAssincrono = true;
+  const props = R.properties, fila = [], pedidos = new WeakSet(), desde = new WeakMap();
+  const desenhar = R.renderBufferDirect;
+  let naCenaPrincipal = false, pulados = 0;
+  R.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    if (naCenaPrincipal && material) {
+      const prog = props.get(material).currentProgram;
+      if (!prog || !prog.isReady()) {
+        const t0 = desde.get(material), agora = performance.now();
+        if (t0 === undefined) desde.set(material, agora);
+        if (t0 === undefined || agora - t0 < 3000) { // segurança: depois de 3 s desenha de qualquer jeito
+          if (!prog && !pedidos.has(material)) { pedidos.add(material); fila.push([object, camera]); }
+          pulados++; return;
+        }
+      } else if (desde.has(material)) desde.delete(material);
     }
-  });
-});
-onFrame(() => { // shader de um tipo novo: prepara só aquele objeto (não a cena inteira), 1 por quadro
-  if (!filaObj.length || !G.camera || !G.renderer) return;
-  const o = filaObj.shift(); naFilaObj.delete(o); if (!o.parent) return;
-  try { G.renderer.compile(o, G.camera, G.scene); } catch {}
+    try { return desenhar.call(this, camera, scene, geometry, material, object, group); }
+    catch (e) { if (e === ESPERA) { pulados++; return; } throw e; }
+  };
+  // variação nova de um shader criada na hora do desenho (luzes, sombra, ambiente...): o three.js ia esperar a compilação
+  // ali mesmo (era isso que congelava). Aqui o desenho daquele objeto é pulado até a placa terminar em paralelo.
+  const ESPERA = {}, progs = R.info.programs, empurrar = progs.push;
+  progs.push = function (...ps) {
+    for (const p of ps) {
+      const gu = p.getUniforms, t0 = performance.now();
+      p.getUniforms = function () {
+        if (naCenaPrincipal && !p.isReady() && performance.now() - t0 < 3000) throw ESPERA;
+        p.getUniforms = gu; return gu.call(this);
+      };
+    }
+    return empurrar.apply(this, ps);
+  };
+  const render = R.render;
+  R.render = function (scene, camera) {
+    const antes = naCenaPrincipal; naCenaPrincipal = scene === G.scene; // (a água/espelho desenham a cena DENTRO do desenho principal)
+    try { return render.call(this, scene, camera); }
+    finally {
+      naCenaPrincipal = antes;
+      // depois do quadro: pede a compilação (em paralelo) do que ficou esperando — até 8 por quadro
+      if (scene === G.scene && !antes && fila.length && R.getRenderTarget() !== undefined) {
+        const alvo = R.getRenderTarget();
+        try { R.setRenderTarget(G.composer?.renderTarget1 || null); for (let n = 0; n < 8 && fila.length; n++) { const [o, c] = fila.shift(); try { R.compile(o, c, G.scene); } catch {} } }
+        finally { R.setRenderTarget(alvo); }
+      }
+    }
+  };
+  G._shaderInfo = () => ({ fila: fila.length, pulados });
+  return true;
+}
+G._instalarShaderAsync = instalar;
+const _inst = setInterval(() => { if (instalar()) clearInterval(_inst); }, 20);
+
+// ---------------------------------------------------------------- TEXTURAS ENVIADAS AOS POUCOS (baixo/médio)
+// medido: ao chegar num lugar novo (praia, vila) ~60 texturas subiam de uma vez = engasgo de ~130 ms. Com as texturas de 512 px
+// (assets/leve) tudo cabe na memória da placa, então elas são enviadas antes, 1 por quadro, em segundo plano.
+const TEXS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'specularIntensityMap', 'specularColorMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'lightMap'];
+const filaTex = [], naFilaTex = new WeakSet(); let tTex = 3;
+onFrame(dt => {
+  const R = G.renderer, q = G.settings?.qualidade; if (!R || !G.scene || q === 'ultra') return;
+  if ((tTex -= dt) <= 0) {
+    tTex = 3;
+    G.scene.traverse(o => {
+      const ms = o.material; if (!ms) return;
+      for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of TEXS) {
+        const t = m[k]; if (!t || !t.isTexture || naFilaTex.has(t) || t.isRenderTargetTexture || !t.image) continue;
+        naFilaTex.add(t); if (R.properties.get(t).__version !== t.version) filaTex.push(t);
+      }
+    });
+  }
+  const t = filaTex.shift();
+  if (t) try { if (R.properties.get(t).__version !== t.version && t.image) R.initTexture(t); } catch {}
 });

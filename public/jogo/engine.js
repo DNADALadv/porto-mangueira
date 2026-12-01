@@ -117,6 +117,7 @@ export function initEngine(container) {
 
   G.fxLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xff8a30, 0, 40, 1.5); scene.add(l); return l; }); G.fxLightI = 0;
   Object.assign(G, { renderer, scene, camera, hemi, sun, moon, sky, pmrem, envScene, envSky });
+  G._instalarShaderAsync?.(); // [desempenho] leve.js: shaders compilam em paralelo, sem congelar
   applyQuality();
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); G.composer?.setSize(innerWidth, innerHeight); ajustarNitidez(); });
   initInput(renderer.domElement);
@@ -164,19 +165,20 @@ export function applyQuality() {
   G.world?.onQuality?.(P);
 }
 // chamada todo quadro: mede o tempo médio e ajusta a resolução (entre 55% e 100%)
-let dynAvg = 16, dynT = 0;
+let dynAvg = 16, dynT = 0, dynEspera = 6;
 export function dynamicResolution(rawDt) {
   if (G.settings?.resolucaoAuto === false || !G.renderer) return;
-  dynAvg += (rawDt * 1000 - dynAvg) * 0.05; dynT += rawDt;
-  if (dynT < 1.5) return; dynT = 0;
+  // [desempenho] cada troca de resolução recria a tela e os buffers do pós-processamento (~250 ms de tela parada, medido).
+  // Antes trocava a cada 1,5 s (subia e descia sem parar = engasgo constante). Agora: média de 4 s, passos maiores e
+  // pelo menos 10 s entre uma troca e outra; para subir precisa estar folgado de verdade.
+  dynAvg += (rawDt * 1000 - dynAvg) * 0.03; dynT += rawDt; dynEspera -= rawDt;
+  if (dynT < 4 || dynEspera > 0) return; dynT = 0;
   let s = G.dynScale || 1;
-  // [grafico] antes caía até 55% abaixo de 48 FPS (imagem borrada no Intel Iris); agora só abaixo de 30 FPS e no mínimo 80%
-  // [desempenho] mira 60 FPS: abaixo de ~45 FPS reduz (até 70% no baixo/médio), acima de ~65 FPS volta a subir. A nitidez compensa
   const q = G.settings?.qualidade, min = q === 'baixo' || q === 'medio' ? 0.7 : 0.8;
-  if (dynAvg > 22 && s > min) s = Math.max(min, s - 0.05);
-  else if (dynAvg < 15.5 && s < 1) s = Math.min(1, s + 0.05);
+  if (dynAvg > 24 && s > min) s = Math.max(min, +(s - 0.1).toFixed(2));
+  else if (dynAvg < 13 && s < 1) s = Math.min(1, +(s + 0.1).toFixed(2));
   if (s !== G.dynScale) {
-    G.dynScale = s; const pr = (G.basePixel || 1) * s;
+    G.dynScale = s; dynEspera = 10; const pr = (G.basePixel || 1) * s;
     G.renderer.setPixelRatio(pr); G.composer?.setPixelRatio?.(pr); G.composer?.setSize?.(innerWidth, innerHeight); ajustarNitidez();
   }
 }
@@ -283,7 +285,19 @@ export function loadTexture(name, url, { repeat = 1, srgb = false } = {}) {
     ASSETS.tex[name] = t; res(t);
   }, undefined, () => res(null)));
 }
+// [desempenho] baixo/médio/alto: versão do modelo com texturas de 512 px (assets/leve/...). Medido no Iris Xe: as texturas de 1024
+// somavam ~1,4 GB e estouravam a memória de vídeo; reduzir durante o jogo travava (~2 s). Assim o arquivo já vem pronto e menor.
+const LEVE = new Set(['modelos/Soldier', 'monstros/alien', 'monstros/esqueleto', 'monstros/fantasma', 'monstros/garota', 'monstros/machado', 'monstros/mortovivo', 'monstros/robo', 'monstros/zumbi',
+  'novos/alce', 'novos/burro', 'novos/cavalo', 'novos/corca', 'novos/dragao_mont', 'novos/ec135', 'novos/jetski', 'novos/lancha', 'novos/lmg', 'novos/m14', 'novos/mp5', 'novos/nemesis', 'novos/onibus', 'novos/oscar',
+  'novos/revolver', 'novos/trex', 'novos/ump45', 'novos/urso', 'predios-sf/brownstone', 'predios-sf/downtown', 'predios-sf/industrial', 'predios-sf/midcity']);
+function qualidadeAtual() { if (G.settings?.qualidade) return G.settings.qualidade; try { return JSON.parse(localStorage.getItem('pm_settings') || '{}').qualidade || 'medio'; } catch { return 'medio'; } }
+function urlLeve(url) {
+  const q = qualidadeAtual(); if (q === 'ultra') return url; // [desempenho] texturas de 1024 só no ultra (placa forte); alto já estourava a memória do Iris Xe
+  const m = /^(.*?assets\/)(.+)\.glb$/i.exec(url); if (!m || !LEVE.has(m[2])) return url;
+  return m[1] + 'leve/' + m[2] + '.glb';
+}
 export function loadGLTF(name, url) {
+  url = urlLeve(url);
   return new Promise(res => gltfLoader.load(url, g => { ASSETS.gltf[name] = g; res(g); }, undefined, e => { console.warn('falhou', url, e); res(null); }));
 }
 export { SkeletonUtils, mergeGeometries, Water };
