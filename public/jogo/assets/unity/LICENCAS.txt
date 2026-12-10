@@ -8,3 +8,10 @@ Sketchfab, licença CC BY 4.0 salvo indicação:
 - mercedes.glb — "Mercedes E Class W212" por Peter_D (@better_peter)
 - lambo.glb — "Lamborghini Centenario LP-770 Baby Blue SDC" por SDC PERFORMANCE (@Lambo_SC04)
 - golf.glb, jetta.glb, tiguan.glb, slk.glb — Volkswagen Golf GTI / Jetta GLI / Tiguan (2025), Mercedes-Benz SLK 55 AMG (2012) por geyges — licença Sketchfab Free Standard
+Favela e casas (Sketchfab, CC BY 4.0):
+- favela_br1.glb, favela_br2.glb — "Favela brasileira" e "Favela brasileira 2" por iagoArt3D (iagoDev)
+- casas_velhas1.glb, casas_velhas2.glb — "Pack of old houses" e "Pack of old houses 2" por iagoArt3D (iagoDev)
+- slums.glb — "Modular Slums" por AlexFerrart3D
+- casa_comum.glb — "Casa Comum Brasileira" por M4theus
+- casa_br.glb — "Casa Brasileira" por SnowziN2
+- colonial.glb — "Colonial House" por luahart
