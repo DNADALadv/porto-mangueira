@@ -1,0 +1,10 @@
+Modelos vindos do projeto da Unity (OpenWorldGame) — otimizados para o navegador (simplificados, texturas 512 px, meshopt).
+Sketchfab, licença CC BY 4.0 salvo indicação:
+- uno.glb — "UNO MILLE SMART 2001 - RIGGED MODEL" por bruno_sales
+- viatura.glb — "VTR FORÇA TÁTICA | GRAFIA NOVA" por duzzinvfx
+- vtr_raptor.glb — "Ford F150 Raptor Police [2026 UPDATE]" por Vehsource | VHS Mods (@cyruxies)
+- raptor.glb — "Ford F-150 Raptor" por Vehsource | VHS Mods (@cyruxies)
+- caveirao.glb — "Caveirão Core" por zeromeiacaraio
+- mercedes.glb — "Mercedes E Class W212" por Peter_D (@better_peter)
+- lambo.glb — "Lamborghini Centenario LP-770 Baby Blue SDC" por SDC PERFORMANCE (@Lambo_SC04)
+- golf.glb, jetta.glb, tiguan.glb, slk.glb — Volkswagen Golf GTI / Jetta GLI / Tiguan (2025), Mercedes-Benz SLK 55 AMG (2012) por geyges — licença Sketchfab Free Standard

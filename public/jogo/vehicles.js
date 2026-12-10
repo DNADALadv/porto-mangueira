@@ -133,6 +133,7 @@ function buildCar(T, color, opts = {}) {
   if (T.bike) return buildBike(T, color);
   if (T.bus) return buildBus(T, color, opts.line);
   if (T.fastback) { if (temFastbackGlb()) try { return buildFastbackGlb(T); } catch (e) { console.warn('fastback.glb', e); } return buildFastback(T, color); }
+  if (T.esp && G.buildEspecial) { const m = G.buildEspecial(T.esp, T, color); if (m) return m; } // [battle] carros vindos do jogo da Unity (melhorias/especiais.js)
   if (T.sf) { const k = opts.model || pick(T.sf); if (hasSf(k)) return buildSfCar(k, T, color); }
   // modelos da Kenney desligados (visual infantil); só voltam se ligar USE_KENNEY
   if (USE_KENNEY && T.kenney) { const k = opts.model || pick(T.kenney); if (hasKenney(k)) return buildKenneyCar(k, T, color); }
@@ -226,7 +227,7 @@ export class Car {
     Object.assign(this, { type, T, yaw, speed: 0, steer: 0, hp: T.hp, maxHp: T.hp, driver: opts.driver || null, lane: opts.lane || null, wreck: false, falling: !!opts.falling, vy: 0, y: opts.falling ? rand(55, 75) : 0, spin: opts.falling ? rand(-1.5, 1.5) : 0, radius: Math.max(T.w, T.l) / 2, owner: opts.owner || null, chase: !!opts.chase, cooldown: 0 });
     this.pos = new THREE.Vector3(x, 0, z);
     this.model = buildCar(T, opts.color ?? pick(T.colors), opts);
-    if (!T.tank && !T.bike && !T.bus && !(T.sf && hasSf(T.sf[0]))) {
+    if (!T.tank && !T.bike && !T.bus && !(T.sf && hasSf(T.sf[0])) && !this.model.userData.especial) {
       const L = lightMats();
       if (!L.byType.has(type)) {
         const y = Math.min(0.75, T.h * 0.45), parts = [];

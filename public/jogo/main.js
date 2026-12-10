@@ -23,6 +23,7 @@ import './melhorias/poderes.js'; // [battle] Trovão: voo, raio dos olhos, teia 
 import './melhorias/membros.js'; // [battle] membros decepados (sangue forte)
 import './melhorias/online2.js';
 import './melhorias/herois.js';
+import './melhorias/especiais.js'; // [battle] carros especiais do jogo da Unity (Uno, viaturas, Golf, Raptor, Caveirão...)
 import './melhorias/leve.js';    // [battle] desempenho: árvores/pedras longe não desenham, sem sombra delas no baixo/médio  // [battle] menu de heróis (U), dragões, dragão de montaria, domar e montar animais // [battle] atropelar/bater no amigo, carona (G), mesmo céu, voz (I)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
 import { initOnline, updateOnline } from './mp.js';
 import { pollGamepad } from './gamepad.js';
@@ -124,11 +125,11 @@ function populate() {
     if ((a.dead && a.deadT > 25) || far) { a.remove(); return false; } return true;
   });
   G.cars = G.cars.filter(c => {
-    const keep = c.heli || c.boat || c.route || c === G.player.inCar || c === G.lastCar || c.falling || (c.label && near(c.pos, 400)) || near(c.pos, c.wreck ? 150 : 260);
+    const keep = c.especial || c.heli || c.boat || c.route || c === G.player.inCar || c === G.lastCar || c.falling || (c.label && near(c.pos, 400)) || near(c.pos, c.wreck ? 150 : 260);
     if (!keep || (c.wreck && c.wreckT > 60)) { c.remove(); return false; } return true;
   });
   { // [battle] carros soltos (da live, abandonados, destroços) no máximo 20 — antes acumulavam sem limite durante a live
-    const livres = G.cars.filter(c => !c.driver && !c.parkSpot && !c.heli && !c.boat && !c.route && !c.falling && c !== G.player.inCar && c !== G.lastCar);
+    const livres = G.cars.filter(c => !c.driver && !c.parkSpot && !c.especial && !c.heli && !c.boat && !c.route && !c.falling && c !== G.player.inCar && c !== G.lastCar);
     if (livres.length > 20) { const d2 = c => (c.pos.x - p.x) ** 2 + (c.pos.z - p.z) ** 2; const fora = new Set(livres.sort((a, b) => d2(b) - d2(a)).slice(0, livres.length - 20)); for (const c of fora) c.remove(); G.cars = G.cars.filter(c => !fora.has(c)); }
   }
   const shadowD = preset().sombraPessoas;
