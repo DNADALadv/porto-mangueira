@@ -21,3 +21,7 @@ Barcos (Sketchfab, CC BY 4.0):
 - barco_mil.glb — "Military Boat Game Ready" por Airrock
 - barco_assalto.glb — "Fast Assault Boat (Low Poly)" por michael-dg
 - barco_patrulha.glb — "Patrol Speed Boat" por bartolt
+Árvores (Sketchfab, CC BY 4.0):
+- palm1.glb, palm4.glb — "Realistic Palm Tree Free" e "Realistic Palm Tree 4 Free" por NextSpring
+- arvore_copa.glb — "Tree GN" por Node_Art
+- tree_street.glb — "Realistic Game Tree Unreal Engine (Free Model)" por AcuiTStore
