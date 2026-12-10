@@ -17,13 +17,13 @@ REAL_GUN.smg = { f: 'mp5', len: 0.68, grip: 0.42 };
 // devolve o modelo centralizado, apoiado no chão, com a frente em +Z e o comprimento pedido
 const AJUSTE = { ec135: { yaw: 0 }, lancha: { yaw: 0 }, jetski: { yaw: 0 }, onibus: { yaw: 0 } }; // giro extra se a frente vier trocada
 G.ajusteNovos = AJUSTE; // dá para ajustar pelo console
-export function encaixar(nome, comp, { clone = false, altura = 0 } = {}) {
+export function encaixar(nome, comp, { clone = false, altura = 0, manter = false } = {}) {
   const g = ASSETS.gltf['n_' + nome]; if (!g) return null;
   const inner = clone ? SkeletonUtils.clone(g.scene) : g.scene.clone(true);
   // tira peças de cenário que vêm junto (mar, céu, esteira de água): muito maiores que o resto do modelo
   { inner.updateMatrixWorld(true); const L = []; inner.traverse(o => { if (o.isMesh) { const sz = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); L.push([o, Math.max(sz.x, sz.y, sz.z)]); } });
     const d = L.map(x => x[1]).sort((a, b) => a - b), p75 = d[Math.floor(d.length * 0.75)] || 0;
-    if (L.length > 3) for (const [o, m] of L) if (m > p75 * 3) o.parent.remove(o); }
+    if (L.length > 3 && !manter) for (const [o, m] of L) if (m > p75 * 3) o.parent.remove(o); }
   const holder = new THREE.Group(), turn = new THREE.Group(); turn.add(inner); holder.add(turn);
   inner.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(inner), size = box.getSize(new THREE.Vector3());

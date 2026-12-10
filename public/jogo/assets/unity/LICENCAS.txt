@@ -15,3 +15,9 @@ Favela e casas (Sketchfab, CC BY 4.0):
 - casa_comum.glb — "Casa Comum Brasileira" por M4theus
 - casa_br.glb — "Casa Brasileira" por SnowziN2
 - colonial.glb — "Colonial House" por luahart
+Barcos (Sketchfab, CC BY 4.0):
+- iate.glb — "Yacht" por Sergei
+- iate_peq.glb — "Small Yacht" por Miguelangelo Rosario
+- barco_mil.glb — "Military Boat Game Ready" por Airrock
+- barco_assalto.glb — "Fast Assault Boat (Low Poly)" por michael-dg
+- barco_patrulha.glb — "Patrol Speed Boat" por bartolt

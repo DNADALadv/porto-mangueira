@@ -23,6 +23,7 @@ import './melhorias/poderes.js'; // [battle] Trovão: voo, raio dos olhos, teia 
 import './melhorias/membros.js'; // [battle] membros decepados (sangue forte)
 import './melhorias/online2.js';
 import './melhorias/herois.js';
+import './melhorias/barcos.js'; // [battle] iate e barcos do jogo da Unity, ancorados no píer
 import './melhorias/favela.js'; // [battle] favela no morro a oeste e casas brasileiras (do jogo da Unity)
 import './melhorias/especiais.js'; // [battle] carros especiais do jogo da Unity (Uno, viaturas, Golf, Raptor, Caveirão...)
 import './melhorias/leve.js';    // [battle] desempenho: árvores/pedras longe não desenham, sem sombra delas no baixo/médio  // [battle] menu de heróis (U), dragões, dragão de montaria, domar e montar animais // [battle] atropelar/bater no amigo, carona (G), mesmo céu, voz (I)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
