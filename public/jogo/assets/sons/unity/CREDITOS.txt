@@ -1,0 +1,5 @@
+Sons vindos do jogo da Unity (convertidos para MP3 96 kbps mono):
+- lmg, minigun_loop, flashbang, faca_swing, faca_corte, 50cal: Freesound (Shark_Anthony, qubodup, ShawnyBoy, pgi, modusmogulus, SypherZent, GaussTheWizard) — CC0.
+- pistola_*, smg_*, fuzil_*, escopeta_*, sniper_*: pasta ArmasReais (mesmo formato 48 kHz da M4 tirada da "The Free Firearm Sound Library", Ben Jaszczak et al., OpenGameArt — CC0).
+  ATENÇÃO: a origem destes 5 grupos não está escrita no CREDITOS.md da Unity — confirmar antes de publicar.
+- impacto_*, clique_vazio, pegar, dinheiro, ui_clique, pente, ondas_loop, vento_loop, sirene_loop, passo_agua*, whoosh: gerados por código para o jogo.

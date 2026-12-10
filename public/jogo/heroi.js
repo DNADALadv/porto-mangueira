@@ -130,7 +130,7 @@ export function buildHeroi(HAND_ROLL, HAND_OFF) {
   const model = SkeletonUtils.clone(g.scene);
   const corpo = [];
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; corpo.push(o); } });
-  for (const o of corpo) if (o.material?.name === 'MI_Superhero_Male') vestirDePreto(o);
+  for (const o of corpo) if (o.material?.name === 'MI_Superhero_Male') { vestirDePreto(o); o.userData.corpoHeroi = true; } // [aparencia] corpo que recebe roupas/tatuagens
   const escurecer = o => { if (o.material?.name === 'MI_Hair_1') { o.material = o.material.clone(); o.material.color.setHex(0x2b1d14); } }; // cabelo e sobrancelha castanho-escuros
   corpo.forEach(escurecer);
   // cabelo: malha presa aos mesmos ossos (mesmos nomes)
@@ -139,7 +139,7 @@ export function buildHeroi(HAND_ROLL, HAND_OFF) {
     const hs = skinned(SkeletonUtils.clone(cab.scene));
     if (hs) {
       const bones = hs.skeleton.bones.map(b => model.getObjectByName(b.name));
-      if (bones.every(Boolean)) { escurecerCab(hs); hs.bind(new THREE.Skeleton(bones, hs.skeleton.boneInverses), hs.bindMatrix); hs.castShadow = true; hs.frustumCulled = false; model.add(hs); }
+      if (bones.every(Boolean)) { escurecerCab(hs); hs.userData.cabeloHeroi = true; /* [aparencia] o salão acha o cabelo por esta marca */ hs.bind(new THREE.Skeleton(bones, hs.skeleton.boneInverses), hs.bindMatrix); hs.castShadow = true; hs.frustumCulled = false; model.add(hs); }
     }
   }
   body.add(model);

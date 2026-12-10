@@ -964,6 +964,8 @@ const SEM_MATA = [
   { x0: -HALF - 190, x1: -HALF - 4, z0: 30, z1: 300 },     // favela
   { x0: HALF + 140, x1: HALF + 345, z0: -465, z1: 655, soPedra: true }, // mansões (a mata dali é limpa só em volta de cada uma)
   { x0: -HALF - 45, x1: -HALF - 5, z0: -55, z1: 0 },       // ferro-velho
+  { x0: -HALF - 252, x1: -HALF - 152, z0: -408, z1: -322 }, // fazenda (melhorias/fazenda.js)
+  { x0: -HALF - 160, x1: -HALF - 4, z0: -367, z1: -353 },   // estrada de terra da fazenda
 ];
 export const semMata = (x, z, m = 0, pedra = false) => SEM_MATA.some(r => (pedra || !r.soPedra) && x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m);
 function scatterRocks(scene, W) {

@@ -3,7 +3,7 @@
 // corrida com a arma abaixada e mira (botão direito) alinhando a mira com o olho.
 import { G, THREE, clamp } from './engine.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { WEAPONS, axeAngle } from './weapons.js';
+import { WEAPONS, axeAngle, katanaPose } from './weapons.js';
 import { buildWeaponModel, hasRealGun } from './models.js';
 import { rayBlock } from './world.js';
 
@@ -300,6 +300,22 @@ const GUNS = {
     forearm(arm, h, [0.022, -0.05, 0.05], [0.1, -0.25, 0.3]);
     return { g, P, sightY: 0, muzzle: [0, 0, -0.5], hip: [0.17, -0.2, -0.34], ads: -0.34, melee: true };
   },
+  katana() { // [granadas] katana real (Sketchfab, melhorias/granadas.js); o modelo entra quando terminar de baixar
+    const g = new THREE.Group(), P = {};
+    const piv = new THREE.Group(); g.add(piv); P.kat = piv;
+    const inner = new THREE.Group(); inner.rotation.y = Math.PI; piv.add(inner); P.katIn = inner; // lâmina para a frente da câmera
+    const h = makeHand(false, 0.016); h.rotation.x = Math.PI / 2; inner.add(h);
+    const arm = new THREE.Group(); g.add(arm); P.arm = arm;
+    forearm(arm, h, [0.022, -0.05, 0.05], [0.1, -0.25, 0.3]);
+    return { g, P, sightY: 0, muzzle: [0, 0, -0.5], hip: [0.2, -0.24, -0.36], ads: -0.36, melee: true };
+  },
+  granada() { // [granadas] granada na mão direita; some no arremesso e volta com a próxima
+    const g = new THREE.Group(), P = {};
+    const piv = new THREE.Group(); g.add(piv); P.gren = piv;
+    const h = makeHand(false, 0.03, true); h.rotation.x = 0.2; piv.add(h);
+    forearm(piv, h, [0.022, -0.05, 0.05], [0.1, -0.25, 0.32]);
+    return { g, P, sightY: 0, muzzle: [0, 0.05, -0.1], hip: [0.17, -0.19, -0.34], ads: -0.3 };
+  },
   soco() {
     const g = new THREE.Group(), P = {};
     for (const s of [1, -1]) {
@@ -312,6 +328,7 @@ const GUNS = {
   },
 };
 GUNS.fuzil = GUNS.metralhadora;
+GUNS.flashbang = GUNS.granada;
 
 function build(id) {
   if (!VM.root) { VM.root = new THREE.Group(); VM.root.name = 'viewmodel'; G.camera.add(VM.root); if (!G.camera.parent) G.scene.add(G.camera); }
@@ -430,6 +447,22 @@ export function updateViewmodel(dt, P, moving, running) {
   if (id === 'machado') { // golpe: mesma curva da terceira pessoa
     Pp.axe.rotation.set(axeAngle(P.swingT) + 0.85 + Math.PI / 2 - 1.2, 0, 0);
     Pp.arm.visible = true;
+  }
+  if (Pp.kat || Pp.gren) { // [granadas] modelo real (katana/granada) entra quando terminar de baixar
+    if (!Pp.modelo) { const mdl = G.armaModelo?.(id); if (mdl) { mdl.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } }); (Pp.katIn || Pp.gren).add(mdl); Pp.modelo = mdl; } }
+  }
+  if (Pp.kat) { // golpe na diagonal: mesma curva da terceira pessoa
+    const k = katanaPose(P.swingT);
+    Pp.kat.rotation.set(1.55 - k.x, k.y, -k.z * 1.4);
+    Pp.kat.position.set(-k.y * 0.08, k.x * -0.04, 0);
+  }
+  if (Pp.gren) { // arremesso: puxa para trás e joga para a frente
+    const t = G.t - (G._granadaT ?? -9);
+    let z = 0, y = 0, rx = 0;
+    if (t >= 0 && t < 0.12) { const u = t / 0.12; z = 0.1 * u; y = 0.06 * u; rx = -0.6 * u; }
+    else if (t >= 0.12 && t < 0.45) { const u = (t - 0.12) / 0.33; z = 0.1 - 0.45 * Math.sin(u * Math.PI * 0.5); y = 0.06 + 0.04 * Math.sin(u * Math.PI); rx = -0.6 + 1.6 * u; }
+    Pp.gren.position.set(0, y, z); Pp.gren.rotation.x = rx;
+    if (Pp.modelo) Pp.modelo.visible = !(t > 0.14 && t < 0.5) && !(rl >= 0 && rl < 0.5);
   }
   if (id === 'soco') { // soco alternado com a direita e a esquerda
     const el = (W.rate || 0.42) - P.fireCd;

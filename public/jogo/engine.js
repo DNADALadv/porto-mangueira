@@ -273,6 +273,7 @@ export function updateSky(dt) {
     G.envRT?.dispose(); G.envRT = rt; G.scene.environment = rt.texture;
   }
   G.scene.environmentIntensity = G.interior ? 0.015 : 0.06 + day * 0.2 + nk * 0.25; // o céu físico é muito forte; pouca luz de ambiente já dá reflexo real
+  G.ceuHook?.(dt, day, h); // [céu] melhorias/ceu.js: céu HDRI de dia, reflexo do HDRI e clarão dos relâmpagos (roda depois de tudo acima)
   G.world?.setNight?.(G.night, sunDir);
 }
 
@@ -385,6 +386,14 @@ export async function loadSounds(progress) {
     progress?.(++done / SOUND_LIST.length);
   }));
 }
+// [sons] sons extras carregados depois (melhorias/sons.js): nome no BUF = "pasta/arquivo" (ex.: 'unity/pistola_a')
+export async function loadSoundFiles(names, dir) {
+  await Promise.all(names.map(async n => {
+    const k = dir + '/' + n; if (BUF[k]) return;
+    try { const r = await fetch(`/jogo/assets/sons/${dir}/${n}.mp3`); if (r.ok) BUF[k] = await ac().decodeAudioData(await r.arrayBuffer()); } catch (e) { console.warn('som', k, e); }
+  }));
+}
+export const hasSound = n => !!BUF[n];
 // eco de cidade (reverberação) para tiros e explosões soarem como numa rua cheia de prédios
 let reverb;
 function getReverb() {
@@ -414,13 +423,13 @@ export function playSample(name, { pos, vol = 1, rate = 1, wet = 0.25, maxD = 20
 }
 // sons contínuos (trânsito, pássaros, chuva, motor)
 const loops = {};
-export function setLoop(name, vol, rate = 1) {
+export function setLoop(name, vol, rate = 1, bus) {
   const b = BUF[name]; if (!b || !actx) return;
   const c = actx; let L = loops[name];
   if (!L) {
     if (vol <= 0.001) return;
     const src = c.createBufferSource(); src.buffer = b; src.loop = true;
-    const g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(name === 'motor' ? engBus : ambBus); src.start(0, Math.random() * b.duration);
+    const g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(bus === 'fx' ? fxBus : name === 'motor' ? engBus : ambBus); src.start(0, Math.random() * b.duration); /* [sons] bus 'fx' = efeitos (minigun) */
     L = loops[name] = { src, g };
   }
   L.g.gain.setTargetAtTime(vol, c.currentTime, 0.4); L.src.playbackRate.setTargetAtTime(rate, c.currentTime, 0.08);
@@ -433,6 +442,25 @@ export function updateAmbience() {
   setLoop('passaros', on * day * (G.raining ? 0 : 0.16));
   setLoop('chuva', on * (G.raining ? 0.45 : 0));
 }
+// [céu] trovão sintetizado (sem arquivo): estalo seco quando o raio cai perto + ronco grave que rola e some.
+// perto: 0 (longe, só ronco) a 1 (raio em cima). Chamado pelo melhorias/ceu.js com o atraso do som (distância / 343 m/s).
+export function trovaoSom(perto = 0.5) {
+  if (!actx || G.muted || G.paused) return;
+  const c = ac(), t0 = c.currentTime; NOISE ||= noiseBuffer(2);
+  const dur = 2.5 + (1 - perto) * 3 + Math.random() * 1.5, vol = 0.35 + 0.65 * perto;
+  if (perto > 0.55) { // estalo
+    const s = c.createBufferSource(); s.buffer = NOISE; const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 900;
+    const g = c.createGain(); g.gain.setValueAtTime(0.9 * vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
+    s.connect(f); f.connect(g); g.connect(fxBus); s.start(t0, Math.random()); s.stop(t0 + 0.4);
+  }
+  // ronco: ruído grave com "rolagens" (o volume sobe e desce algumas vezes)
+  const s = c.createBufferSource(); s.buffer = NOISE; s.loop = true; s.playbackRate.value = 0.5;
+  const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(260 + perto * 500, t0); f.frequency.exponentialRampToValueAtTime(70, t0 + dur); f.Q.value = 0.7;
+  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.08 + (1 - perto) * 0.5);
+  let t = t0 + 0.4; while (t < t0 + dur - 0.6) { const k = 0.35 + Math.random() * 0.65; g.gain.linearRampToValueAtTime(vol * k, t); t += 0.25 + Math.random() * 0.6; }
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  s.connect(f); f.connect(g); g.connect(fxBus); g.connect(getReverb()); s.start(t0, Math.random()); s.stop(t0 + dur + 0.1);
+}
 
 function distGain(pos, maxD) {
   if (!pos || !G.camera) return 1;
@@ -441,6 +469,7 @@ function distGain(pos, maxD) {
 }
 export const sfx = {
   shot(kind, pos) {
+    if (G.somExtra?.shot?.(kind, pos)) return; // [sons] gravações reais do jogo da Unity (melhorias/sons.js)
     if (kind === 'machado') { playSample('machado_golpe', { pos, vol: 0.8, rate: rand(0.92, 1.08), wet: 0 }); return; }
     const map = { pistola: 'pistola', escopeta: 'escopeta', metralhadora: 'fuzil', minigun: 'smg', smg: 'smg', sniper: 'rifle' };
     const n = map[kind];
@@ -459,21 +488,22 @@ export const sfx = {
   boom(vol = 1, pos) { const far = pos && G.camera && Math.hypot(pos.x - G.camera.position.x, pos.z - G.camera.position.z) > 110; if (playSample(far ? 'explosao_longe' : pick(['explosao', 'explosao2']), { pos, vol: far ? 0.8 : 1.3, wet: 0.4, maxD: 250, rate: rand(0.9, 1.05) })) return; const g = distGain(pos, 250); if (g < 0.03) return; try { noise(1.4, 380, 0.5, 1.2 * vol * g); tone(60, 1, 'sine', 0.6 * vol * g, 0.4); } catch {} },
   hit() { try { tone(520, 0.06, 'square', 0.08, 0.6); } catch {} },
   hurt() { try { tone(200, 0.18, 'sawtooth', 0.15, 0.6); } catch {} },
-  pickup() { try { tone(880, 0.08, 'triangle', 0.15); setTimeout(() => tone(1320, 0.14, 'triangle', 0.15), 70); } catch {} },
+  pickup() { if (G.somExtra?.pickup?.()) return; try { tone(880, 0.08, 'triangle', 0.15); setTimeout(() => tone(1320, 0.14, 'triangle', 0.15), 70); } catch {} },
   whoosh() { try { noise(0.9, 900, 0.4, 0.5, 'bandpass'); } catch {} },
   skid() { try { noise(0.3, 2400, 6, 0.12, 'bandpass'); tone(rand(900, 1100), 0.25, 'sawtooth', 0.025, 0.2); } catch {} },
-  cash() { try { tone(1320, 0.07, 'square', 0.06); setTimeout(() => tone(1760, 0.12, 'square', 0.06), 70); } catch {} },
+  cash() { if (G.somExtra?.cash?.()) return; try { tone(1320, 0.07, 'square', 0.06); setTimeout(() => tone(1760, 0.12, 'square', 0.06), 70); } catch {} },
   crash(pos) { const g = distGain(pos, 90); if (g < 0.03) return; try { noise(0.5, 900, 0.6, 0.8 * g); tone(110, 0.3, 'square', 0.2 * g, 0.5); } catch {} },
   roar(pos) { const g = distGain(pos, 80); if (g < 0.03) return; try { tone(110, 0.9, 'sawtooth', 0.3 * g, 0.55); noise(0.8, 300, 0.5, 0.4 * g); } catch {} },
-  siren(pos) { const g = distGain(pos, 120); if (g < 0.03) return; try { tone(700, 0.35, 'square', 0.06 * g, 1.4); setTimeout(() => tone(980, 0.35, 'square', 0.06 * g, 0.7), 350); } catch {} },
+  siren(pos) { if (G.somExtra?.siren?.(pos)) return; const g = distGain(pos, 120); if (g < 0.03) return; try { tone(700, 0.35, 'square', 0.06 * g, 1.4); setTimeout(() => tone(980, 0.35, 'square', 0.06 * g, 0.7), 350); } catch {} },
   alarm() { try { [0, 200, 400].forEach(d => setTimeout(() => tone(1000, 0.15, 'square', 0.1), d)); } catch {} },
   reload(id) {
+    if (G.somExtra?.reload?.(id)) return;
     const n = id === 'escopeta' ? 'recarga_escopeta' : (id === 'pistola' || id === 'smg') ? 'recarga_pistola' : 'recarga_fuzil';
     if (playSample(n, { vol: 0.8, wet: 0 })) return;
     try { tone(900, 0.05, 'square', 0.05); setTimeout(() => { noise(0.08, 2500, 1, 0.25); tone(500, 0.06, 'square', 0.06); }, 380); } catch {}
   },
   axeHit(flesh, pos) { playSample(flesh ? 'machado_carne' : 'machado_acerto', { pos, vol: flesh ? 1 : 0.8, rate: rand(0.92, 1.08), wet: 0.1 }); },
-  step() { playSample(pick(['passo1', 'passo2', 'passo3', 'passo4']), { vol: 0.28, rate: rand(0.9, 1.1), wet: 0 }); },
+  step() { if (G.somExtra?.step?.()) return; playSample(pick(['passo1', 'passo2', 'passo3', 'passo4']), { vol: 0.28, rate: rand(0.9, 1.1), wet: 0 }); },
   start() { playSample('partida', { vol: 0.6, wet: 0.05 }); },
   click() { try { tone(1200, 0.03, 'square', 0.05); } catch {} },
 };

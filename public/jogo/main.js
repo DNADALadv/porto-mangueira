@@ -17,12 +17,21 @@ import './melhorias/dano.js';    // [battle] amassado, vidro, pneu furado
 import './melhorias/oficina.js'; // [battle] oficina: conserto, pintura e tuning
 import './melhorias/novos.js';   // [battle] modelos reais: helicóptero, lancha, jet-ski, ônibus, armas
 import './melhorias/serra.js';
+import './melhorias/ceu.js'; /* [battle] ceu HDRI e raios na chuva */
+import './melhorias/pesca.js'; /* [battle] pesca, peixaria e tubaroes */
+import './melhorias/fazenda.js'; /* [battle] fazenda com animais */
 import './melhorias/moto.js';
 import './melhorias/entrada.js'; // [battle] anda até a porta, abre e senta    // [battle] moto: guidão vira, rodas giram, piloto de verdade
 import './melhorias/poderes.js'; // [battle] Trovão: voo, raio dos olhos, teia (tecla U)
 import './melhorias/membros.js'; // [battle] membros decepados (sangue forte)
 import './melhorias/online2.js';
 import './melhorias/herois.js';
+import './melhorias/sons.js'; /* [battle] sons reais da Unity */
+import './melhorias/impactos.js'; /* [battle] faiscas nos impactos */
+import './melhorias/granadas.js'; /* [battle] granadas e katana */
+import './melhorias/aparencia.js'; /* [battle] roupas, salao e tatuagem */
+import './melhorias/lojas.js'; /* [battle] lanchonete, farmacia, roupas, salao, tatuagem, hospital, delegacia */
+import './melhorias/banco.js'; /* [battle] assalto ao banco */
 import './melhorias/fpsreal.js'; /* [battle] armas e braços reais em 1a pessoa */
 import './melhorias/mansoes.js'; /* [battle] mansões no morro leste e carcaças de carro */
 import './melhorias/pedestres.js'; /* [battle] pedestres MakeHuman do jogo da Unity */

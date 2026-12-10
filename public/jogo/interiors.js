@@ -17,7 +17,15 @@ const PROPS = {
   loja: ['steel_frame_shelves_01', 'CashRegister_01', 'cardboard_box_01', 'modern_ceiling_lamp_01', 'potted_plant_01'],
   armas: ['ammo_box', 'old_military_crate', 'CashRegister_01', 'steel_frame_shelves_01', 'modern_ceiling_lamp_01'],
 };
-async function loadProps(type) { await Promise.all(PROPS[type].filter(id => !ASSETS.gltf[id]).map(id => loadGLTF(id, `${IP}${id}/${id}.gltf`))); }
+// móveis que vêm de outra pasta (ex.: assets/unity/lojas/*.glb, registrados por melhorias/lojas.js e banco.js)
+const PROP_URL = {};
+async function loadProps(type) { await Promise.all((PROPS[type] || []).filter(id => !ASSETS.gltf[id]).map(id => loadGLTF(id, PROP_URL[id] || `${IP}${id}/${id}.gltf`).catch(e => console.warn('móvel', id, e)))); }
+// profundidade do cômodo por tipo (a porta de saída fica em IZ + D/2)
+const DEPTH = { casa: 9 };
+const depthOf = t => DEPTH[t] || 10;
+// ganchos dos interiores novos: { onEnter(I), onLeave(I), near(I, P) -> {help, act}, update(dt, I) }
+const HOOKS = {};
+const TICKS = []; // funções chamadas todo quadro (dentro ou fora), ex.: recarga do cofre do banco
 
 // ---------- texturas desenhadas na hora ----------
 const texCache = {};
@@ -198,17 +206,19 @@ async function enter(d) {
   hidden = G.scene.children.filter(o => o.visible && !o.isLight && o !== root && o !== P.model.root && o !== G.camera && !(o.userData?.keepInside));
   for (const o of hidden) o.visible = false;
   for (const k of G.cash) if (k.g.position.x > IX - 100) k.g.visible = true;
-  const D = d.type === 'casa' ? 9 : 10;
+  const D = depthOf(d.type);
   P.pos.set(IX, 0, IZ + D / 2 - 1.3); P.yaw = Math.PI; G.camYaw = 0; G.camPitch = G.fp ? 0 : 0.2;
   G.camera.position.set(IX, 1.8, IZ + D / 2 - 0.5);
   if (d.type === 'armas') announce('🔫 ARMAS & CIA', 'vá até o balcão e aperte E', '#ff3b30');
   if (d.type === 'loja') announce('🛒 MERCADINHO 24H', 'mire no caixa para assaltar', '#30d158');
+  try { HOOKS[d.type]?.onEnter?.(G.interior); } catch (e) { console.error('interior', e); }
   await wait(120); fade(false); busy = false;
 }
 function leave(instant) {
   const I = G.interior; if (!I) return;
   const done = () => {
     const P = G.player;
+    try { HOOKS[I.type]?.onLeave?.(I); } catch (e) { console.error('interior', e); }
     for (const b of I.root.userData.cols) removeCollider(b);
     for (const a of I.root.userData.npc) { a.remove(); const i = G.actors.indexOf(a); if (i >= 0) G.actors.splice(i, 1); }
     for (let i = G.cash.length - 1; i >= 0; i--) if (G.cash[i].g.position.x > IX - 100) { G.scene.remove(G.cash[i].g); G.cash.splice(i, 1); }
@@ -235,6 +245,9 @@ const SHOP = [
   { id: 'sniper', price: 6000, ammo: 15 },
   { id: 'lanca', price: 9000, ammo: 4 },
   { id: 'minigun', price: 25000, ammo: 400 },
+  { id: 'katana', price: 1200 },
+  { id: 'granada', price: 1500, ammo: 3 },
+  { id: 'flashbang', price: 900, ammo: 3 },
   { sec: 'MUNIÇÃO' },
   { ammoFor: 'pistola', price: 60, ammo: 36, name: 'Balas 9 mm', desc: '+36 balas de pistola' },
   { ammoFor: 'smg', price: 120, ammo: 90, name: 'Balas de submetralhadora', desc: '+90 balas' },
@@ -243,6 +256,8 @@ const SHOP = [
   { ammoFor: 'sniper', price: 250, ammo: 15, name: 'Balas de precisão .308', desc: '+15 balas' },
   { ammoFor: 'lanca', price: 900, ammo: 4, name: 'Foguetes', desc: '+4 foguetes' },
   { ammoFor: 'minigun', price: 1500, ammo: 400, name: 'Cinta da minigun', desc: '+400 balas' },
+  { ammoFor: 'granada', price: 1200, ammo: 3, name: 'Caixa de granadas M67', desc: '+3 granadas' },
+  { ammoFor: 'flashbang', price: 700, ammo: 3, name: 'Caixa de granadas de luz', desc: '+3 granadas de luz' },
   { sec: 'EQUIPAMENTO' },
   { id: 'colete', price: 600, name: 'Colete à prova de balas', icon: '🛡️', desc: 'colete cheio (100)' },
   { id: 'vida', price: 150, name: 'Kit médico', icon: '❤️', desc: 'vida cheia' },
@@ -290,6 +305,8 @@ function buy() {
 function openShop() { G.shopOpen = true; shopSel = BUYABLE[0]; document.exitPointerLock?.(); renderShop(); document.getElementById('shop').classList.add('show'); }
 function closeShop() { G.shopOpen = false; document.getElementById('shop').classList.remove('show'); document.querySelector('#game canvas')?.requestPointerLock?.(); }
 G.shopKey = code => {
+  if (G.painelExtra) return G.painelExtra(code); // painel de outra loja (melhorias/lojas.js) aberto
+  if (G._aparenciaAberta || G.interior?.type !== 'armas') return; // menu de aparência tem teclado próprio: ENTER não pode comprar arma
   const k = BUYABLE.indexOf(shopSel);
   if (code === 'ArrowUp' || code === 'KeyW') { shopSel = BUYABLE[(k + BUYABLE.length - 1) % BUYABLE.length]; renderShop(); }
   else if (code === 'ArrowDown' || code === 'KeyS') { shopSel = BUYABLE[(k + 1) % BUYABLE.length]; renderShop(); }
@@ -304,16 +321,17 @@ G.nearDoor = () => {
   const P = G.player; if (P.inCar || P.dead) return null;
   const I = G.interior;
   if (I) {
-    const D = I.type === 'casa' ? 9 : 10;
+    const D = depthOf(I.type);
     if (Math.hypot(P.pos.x - IX, P.pos.z - (IZ + D / 2 - 1)) < 1.3) return { help: 'Aperte <kbd>E</kbd> para sair.', act: () => leave() };
+    const h = HOOKS[I.type]?.near?.(I, P); if (h) return h;
     if (I.type === 'armas' && Math.hypot(P.pos.x - IX, P.pos.z - (IZ - 1.6)) < 2.2) return { help: 'Aperte <kbd>E</kbd> para ver as armas.<br><small>Seu dinheiro: R$ ' + Math.floor(G.money).toLocaleString('pt-BR') + '</small>', act: openShop };
     if (I.type === 'loja' && I.root.userData.cashier && !I.root.userData.cashier.dead && !I.robbing && !I.door.robbedAt) return { help: 'Mire a arma no <b>caixa</b> para assaltar o mercadinho.' };
     return null;
   }
-  if ((nearT -= G.dt || 0.016) <= 0) { nearT = 0.4; nearList = (G.world.doors || []).filter(d => Math.abs(d.x - P.pos.x) < 30 && Math.abs(d.z - P.pos.z) < 30); }
+  if ((nearT -= G.dt || 0.016) <= 0) { nearT = 0.4; nearList = (G.world.doors || []).filter(d => BUILD[d.type] && Math.abs(d.x - P.pos.x) < 30 && Math.abs(d.z - P.pos.z) < 30); }
   let best = null, bd = 1.7;
   for (const d of nearList) { const dd = Math.hypot(d.x - P.pos.x, d.z - P.pos.z); if (dd < bd) { bd = dd; best = d; } }
-  return best ? { help: `Aperte <kbd>E</kbd> para ${NAMES[best.type]}.`, act: () => enter(best) } : null;
+  return best ? { help: `Aperte <kbd>E</kbd> para ${NAMES[best.type] || `entrar em <b>${best.name}</b>`}.`, act: () => enter(best) } : null;
 };
 G.useDoor = () => { const d = G.nearDoor(); if (d?.act) { d.act(); return true; } return false; };
 // marca a loja de armas mais perto no radar (tecla B)
@@ -338,6 +356,8 @@ function markers() {
 let mkT = 0;
 export function updateInteriors(dt) {
   const P = G.player, I = G.interior;
+  for (const f of TICKS) { try { f(dt); } catch (e) { console.error('interior tick', e); } }
+  if (I) { try { HOOKS[I.type]?.update?.(dt, I); } catch (e) { console.error('interior', e); } }
   if (I?.type === 'loja') robbery(dt, I);
   if (I && G.world.doors && (mkT -= dt) <= 0) mkT = 0.3;
   if (I) return;
@@ -348,7 +368,7 @@ export function updateInteriors(dt) {
     mkT = 0.3;
     const p = P.inCar ? P.inCar.pos : P.pos;
     const near = (G.world.doors || []).filter(d => d.type !== 'casa' && Math.abs(d.x - p.x) < 90 && Math.abs(d.z - p.z) < 90).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, pool.length);
-    pool.forEach((g, i) => { const d = near[i]; g.visible = !!d; if (d) { g.position.set(d.x, 0, d.z); const c = d.type === 'armas' ? 0xff3b30 : 0x30d158; g.children.forEach(m => m.material.color.setHex(c)); } });
+    pool.forEach((g, i) => { const d = near[i]; g.visible = !!d; if (d) { g.position.set(d.x, 0, d.z); const c = d.cor ?? (d.type === 'armas' ? 0xff3b30 : 0x30d158); g.children.forEach(m => m.material.color.setHex(c)); } });
   }
   for (const g of pool) if (g.visible) { g.children[1].position.y = 1.9 + Math.sin(G.t * 3) * 0.15; g.children[1].rotation.y += dt * 2; }
 }
@@ -370,4 +390,7 @@ function robbery(dt, I) {
   }
 }
 // presente da live chegando com o jogador dentro de casa: ele é jogado para fora para ver a ação
-G.forceOutside = () => { if (G.interior) { if (G.shopOpen) closeShop(); leave(true); } };
+G.forceOutside = () => { if (G.interior) { if (G.painelExtra) G.fecharPainelExtra?.(); else if (G.shopOpen) closeShop(); leave(true); } };
+
+// ---------- extensões: melhorias/banco.js e melhorias/lojas.js registram interiores novos aqui ----------
+export const INTERIOR = { IX, IZ, BUILD, PROPS, PROP_URL, DEPTH, HOOKS, TICKS, NAMES, prop, col, room, lights, windowOn, canvasTex, tiles, planks, concrete, leave };

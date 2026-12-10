@@ -7,6 +7,15 @@ import { G } from '../engine.js';
 
 export const ESTACOES = [
   { id: 'livre', nome: 'BATTLE FM', estilo: 'funk', cor: '#30d158', tags: [], livre: true }, // [battle] 15 músicas liberadas para live (Kevin MacLeod, CC BY 4.0) — não derruba a live por direitos autorais
+  // [sons] músicas brasileiras liberadas do jogo da Unity (só CC0/CC BY/CC BY-ND/domínio público, sem alteração; nenhuma NC)
+  { id: 'unity', nome: 'BRASIL LIVRE FM', estilo: 'sertanejo', cor: '#0a84ff', tags: [], livre: true, creditos: {
+    'bill-brasil-meu-brasil': ['Meu Brasil', 'Bill Brasil', 'CC BY-ND 2.5 BR'], 'bill-brasil-na-praia': ['Na Praia', 'Bill Brasil', 'CC BY-ND 2.5 BR'],
+    'bill-brasil-quem-e-voce': ['Quem É Você', 'Bill Brasil', 'CC BY-ND 2.5 BR'], 'bill-brasil-roda-gigante': ['Roda Gigante', 'Bill Brasil', 'CC BY-ND 2.5 BR'],
+    'bill-brasil-o-grande-poeta': ['O Grande Poeta (instrumental)', 'Bill Brasil', 'domínio público'],
+    'zezinho-fernandes-samba-brazil': ['Samba Brazil', 'Zezinho Fernandes', 'CC BY 4.0'],
+    'marcos-oliva-brasileiro': ['Brasileiro', 'Marcos Oliva', 'CC BY-ND 2.0'], 'marcos-oliva-free-bossa-jazz': ['Free Bossa Jazz', 'Marcos Oliva e Free Bossa Jazz Trio', 'CC BY-ND 2.0'],
+    'joao-viola-e-juliano-lampiaozinho': ['Lampiãozinho', 'João Viola e Juliano', 'CC BY 3.0'], 'joao-viola-e-juliano-tempo-de-avanco': ['Tempo de Avanço', 'João Viola e Juliano', 'CC BY 3.0'],
+  } },
   { id: 'funk', nome: 'PANCADÃO FM', estilo: 'funk', cor: '#ff2d55', tags: ['funk', 'funk carioca', 'baile funk', 'hits'] },
   { id: 'piseiro', nome: 'PISEIRO PRESSÃO', estilo: 'piseiro', cor: '#ffd60a', tags: ['piseiro', 'forró', 'forro', 'arrocha'] },
   { id: 'sertanejo', nome: 'SERTANEJO BRUTO', estilo: 'sertanejo', cor: '#ff9f0a', tags: ['sertanejo', 'sertanejo universitário'] },
@@ -59,7 +68,8 @@ function tocarArquivo(est, L) {
   el.onended = () => { L.i++; if (atual === est) tocarArquivo(est, L); };
   el.onerror = () => { L.i++; if (atual === est && L.i < L.arq.length * 2) tocarArquivo(est, L); };
   el.play().catch(() => {});
-  mostrar('📻 ' + est.nome, f.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) + (est.livre ? ' — Kevin MacLeod (CC BY 4.0)' : ''), est.cor);
+  const cr = est.creditos?.[f.replace(/\.[^.]+$/, '')]; // [sons] título, autor e licença de cada música
+  mostrar('📻 ' + est.nome, cr ? `${cr[0]} — ${cr[1]} (${cr[2]})` : f.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) + (est.livre ? ' — Kevin MacLeod (CC BY 4.0)' : ''), est.cor);
 }
 
 // ---------- rádios reais ao vivo (diretório público radio-browser.info) ----------

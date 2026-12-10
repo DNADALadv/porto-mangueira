@@ -1,0 +1,4 @@
+- granada_m67.glb: "Granada M67" — Firewarden3D (sketchfab.com/Firewarden3D) — CC BY 4.0
+- flashbang.glb: "Flashbang grenade" — Nikolay Kudrin (knik211, sketchfab.com/knik211) — CC BY 4.0
+- katanas.glb: "Two Katanas" — LP Cupcake (Andrewlxlxl99, sketchfab.com/Andrewlxlxl99) — CC BY 4.0
+Otimizados (malha simplificada, texturas WebP, Draco) com otimizar.mjs.

@@ -47,3 +47,11 @@ Armas e braços em 1ª pessoa (assets/unity/fps/, Sketchfab, CC BY 4.0):
 - fp_pistol.glb, fp_ak47.glb — "FPS Character Animation Pack" por DuqueCD7
 - fp_uzi.glb — "UZI | First Person Animations" por 1Matzh (inclui "UZI" por Gintoki1234 e "Division Agent (Rigged)" por Blue-Spirit)
 - fp_pump.glb ("shotgun animated"), fp_minigun.glb — por DJMaesen (bumstrum)
+Lojas e banco (assets/unity/lojas/, Poly Haven, CC0): BarberShopChair_01, medical_box, wheelchair_01, security_camera_01, ornate_mirror_01, wooden_display_shelves_01.
+Aparência (assets/unity/aparencia/): desenhos de tatuagem feitos por código para o jogo da Unity; óculos e boné feitos por código; cabelo Quaternius (CC0).
+Granadas e katana (assets/unity/armas/, Sketchfab, CC BY 4.0): "Granada M67" por Firewarden3D; "Flashbang grenade" por Nikolay Kudrin (knik211); "Two Katanas" por LP Cupcake (Andrewlxlxl99).
+Sons (assets/sons/unity/): minigun, metralhadora, flashbang e faca — Freesound (Shark_Anthony, qubodup, ShawnyBoy, pgi, modusmogulus, SypherZent, GaussTheWizard), CC0; impactos, sirene, ondas, vento, passos na água, cliques — gerados por código.
+Rádio BRASIL LIVRE FM (assets/radio/unity/, sem alteração): Bill Brasil — "Meu Brasil", "Na Praia", "Quem É Você", "Roda Gigante" (CC BY-ND 2.5 BR) e "O Grande Poeta" (domínio público); Zezinho Fernandes — "Samba Brazil" (CC BY 4.0); Marcos Oliva — "Brasileiro" e, com Free Bossa Jazz Trio, "Free Bossa Jazz" (CC BY-ND 2.0); João Viola e Juliano — "Lampiãozinho", "Tempo de Avanço" (CC BY 3.0). Fonte: archive.org.
+Céu (assets/unity/ceu/): HDRI "Kloofendal 48d Partly Cloudy (Pure Sky)" — Greg Zaal, Jarod Guest (Poly Haven), CC0.
+Pesca (assets/unity/pesca/): dourada por BlueMesh (CC BY 4.0); tainha por ffish.asia (CC0); atum por GoldenZtuff (CC BY 4.0); marlim por Carlos.Maciel (CC BY 4.0); tubarão por canyutsai1 (CC BY 4.0).
+Fazenda (assets/unity/fazenda/, Sketchfab, CC BY 4.0): porco "Piglet" por grs; galinha "Chicken" por MAXDESIGN-3D; ovelha "Sheep" por kenchoo (a partir de MightyGangsta13).
