@@ -43,3 +43,7 @@ Carcaças (assets/unity/carcacas/, Sketchfab, CC BY 4.0):
 - wreck_sedan1.glb — "Abandoned Generic Sedan 1 - Game Ready" por Rashad Ibrahimli
 Banhistas (assets/unity/pedestres/praia_*.glb) — MakeHuman (CC0): shorts jeans e cabelos (MakeHuman, CC0), regata
 "keyhole tank top" (MRT, CC0), chinelos (Elvaerwyn, CC BY). O top e as sandálias AGPL3 do projeto original foram retirados.
+Armas e braços em 1ª pessoa (assets/unity/fps/, Sketchfab, CC BY 4.0):
+- fp_pistol.glb, fp_ak47.glb — "FPS Character Animation Pack" por DuqueCD7
+- fp_uzi.glb — "UZI | First Person Animations" por 1Matzh (inclui "UZI" por Gintoki1234 e "Division Agent (Rigged)" por Blue-Spirit)
+- fp_pump.glb ("shotgun animated"), fp_minigun.glb — por DJMaesen (bumstrum)

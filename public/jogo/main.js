@@ -23,6 +23,7 @@ import './melhorias/poderes.js'; // [battle] Trovão: voo, raio dos olhos, teia 
 import './melhorias/membros.js'; // [battle] membros decepados (sangue forte)
 import './melhorias/online2.js';
 import './melhorias/herois.js';
+import './melhorias/fpsreal.js'; /* [battle] armas e braços reais em 1a pessoa */
 import './melhorias/mansoes.js'; /* [battle] mansões no morro leste e carcaças de carro */
 import './melhorias/pedestres.js'; /* [battle] pedestres MakeHuman do jogo da Unity */
 import './melhorias/arvores.js'; // [battle] palmeiras e árvores reais perto da câmera (do jogo da Unity)

@@ -316,6 +316,10 @@ GUNS.fuzil = GUNS.metralhadora;
 function build(id) {
   if (!VM.root) { VM.root = new THREE.Group(); VM.root.name = 'viewmodel'; G.camera.add(VM.root); if (!G.camera.parent) G.scene.add(G.camera); }
   if (VM.rig) VM.root.remove(VM.rig.g);
+  if (G.fpReal?.tem(id)) { /* [fpsreal] braços e arma reais do jogo da Unity (baixa na 1a vez; até lá fica a arma feita à mão) */
+    if (G.fpReal.pronto(id)) { const r = G.fpReal.montar(id); if (r) { VM.root.add(r.g); VM.rig = r; VM.id = id; VM.muzzle = r.muzzle; VM.draw = 0; return; } }
+    else G.fpReal.pedir(id);
+  }
   const make = GUNS[id] || GUNS.pistola, rig = make();
   let mz = null;
   // arma real (Sketchfab): esconde a arma feita à mão e põe o modelo real no mesmo lugar (as mãos continuam)
@@ -374,6 +378,7 @@ export function updateViewmodel(dt, P, moving, running) {
   // parede na frente: recolhe a arma (não atravessa o muro)
   G.camera.getWorldDirection(_f);
   const wd = rayBlock(G.camera.position, _f, 1.2); VM.wall += (((isFinite(wd) && wd < 0.9) ? 1 : 0) - VM.wall) * Math.min(1, dt * 10);
+  if (R.real) { G.fpReal.atualizar(R, dt, P, moving, running, ads, VM); return; } /* [fpsreal] */
   VM.bobT += dt * (moving ? (running ? 13 : 8.5) : 1.4);
   const amp = (moving ? (running ? 0.016 : 0.008) : 0.0018) * (1 - VM.ads * 0.85);
   VM.swayX += ((G.mouse.swayX || 0) * -0.00045 - VM.swayX) * Math.min(1, dt * 7); G.mouse.swayX = 0;
@@ -435,5 +440,5 @@ function clickSnd(dur, freq, vol) {
     const s = a.createBufferSource(); s.buffer = b; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2; const g = a.createGain();
     g.gain.value = vol * (G.muted ? 0 : 1) * (G.settings?.volumeGeral ?? 0.8) * (G.settings?.volumeEfeitos ?? 1); s.connect(f); f.connect(g); g.connect(a.destination); s.start(t); } catch {}
 }
-export function viewmodelKick(n = 1) { VM.kick = Math.min(1.4, VM.kick + n); if (VM.id === 'escopeta') VM.pumpT = 0.75; }
+export function viewmodelKick(n = 1) { VM.kick = Math.min(1.4, VM.kick + n); if (VM.id === 'escopeta') VM.pumpT = 0.75; if (VM.rig?.real) G.fpReal.tiro(VM.rig); }
 export function viewmodelMuzzle() { return VM.root?.visible && VM.rig && !VM.rig.melee ? VM.muzzle : null; }
