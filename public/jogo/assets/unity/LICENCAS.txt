@@ -41,3 +41,5 @@ Carcaças (assets/unity/carcacas/, Sketchfab, CC BY 4.0):
 - wreck_black.glb — "Black Modern Sedan Scan Retopo" por vinrax
 - wreck_classic.glb — "Car Wreck Low-Poly" por vinrax
 - wreck_sedan1.glb — "Abandoned Generic Sedan 1 - Game Ready" por Rashad Ibrahimli
+Banhistas (assets/unity/pedestres/praia_*.glb) — MakeHuman (CC0): shorts jeans e cabelos (MakeHuman, CC0), regata
+"keyhole tank top" (MRT, CC0), chinelos (Elvaerwyn, CC BY). O top e as sandálias AGPL3 do projeto original foram retirados.

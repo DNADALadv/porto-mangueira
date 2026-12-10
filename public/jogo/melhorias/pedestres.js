@@ -3,6 +3,7 @@
 // convertidas para o esqueleto delas (os nomes dos ossos são iguais). Carregam em segundo plano: até chegarem,
 // a rua continua com os modelos antigos. A polícia usa a policial.
 import { G, THREE, ASSETS, loadGLTF, SkeletonUtils } from '../engine.js';
+import { spawnActor } from '../actors.js';
 import { retargetarPara } from '../heroi.js';
 import { HAND_ROLL, HAND_OFF } from '../models.js';
 import { onFrame } from './fx.js';
@@ -10,7 +11,10 @@ import { onFrame } from './fx.js';
 // (enfermeira e idoso ficaram de fora: usam um coque e uma boina com licença AGPL3, que não serve para jogo)
 const CIVIS = ['ped_h_casual', 'ped_h_moletom', 'ped_h_polo', 'ped_h_social', 'ped_h_terno',
   'ped_m_casual', 'ped_m_elegante', 'ped_m_jeans', 'ped_m_sueter', 'ped_m_tailleur'];
-const TODOS = [...CIVIS, 'policial'];
+// banhistas (só na praia). praia_m1 ficou de fora: o top dela é AGPL3 e sem ele ficaria sem roupa;
+// a praia_m2 vem sem as sandálias (também AGPL3) — descalça na areia
+const PRAIA = ['praia_h1', 'praia_h2', 'praia_m2'];
+const TODOS = [...CIVIS, 'policial', ...PRAIA];
 const ALTURA = { mulher: 1.66, homem: 1.78 };
 const pronto = {}, info = {};
 let cota = 1; // todos os civis novos viram pessoa real: medido, são mais leves que os bonecos antigos (113 mil x 878 mil triângulos para 18 pessoas)
@@ -28,7 +32,7 @@ function preparar(id) {
     o.material.roughness = Math.max(0.55, o.material.roughness ?? 1); o.material.metalness = 0;
   });
   const box = new THREE.Box3().setFromObject(sc), h = box.max.y - box.min.y;
-  const mulher = /_m_/.test(id);
+  const mulher = /_m_|praia_m/.test(id);
   const clips = retargetarPara('ped_' + id, sc, ['Idle', 'Walk', 'Run']);
   info[id] = { escala: (mulher ? ALTURA.mulher : ALTURA.homem) / h, piso: box.min.y, clips, mulher };
   return info[id];
@@ -65,11 +69,32 @@ G.buildPedestre = kind => {
   if (!ASSETS.gltf.heroi_anim) return null;
   try {
     if (kind === 'policia') return pronto.policial ? construir('policial') : null;
+    if (praiaAgora) { const P = PRAIA.filter(id => pronto[id]); if (P.length) return construir(P[(Math.random() * P.length) | 0]); }
     const L = CIVIS.filter(id => pronto[id]); if (!L.length || Math.random() > cota) return null;
     return construir(L[(Math.random() * L.length) | 0]);
   } catch (e) { console.warn('[pedestres]', e); return null; }
 };
 G.pedestresCota = v => { cota = v; };
+
+// ---------- praia: até 10 banhistas nas praças de areia da orla (última fileira de quarteirões, lado oeste) ----------
+let praiaAgora = false, tPraia = 3;
+const banhistas = new Set();
+onFrame(dt => {
+  if (!G.started || G.interior || (tPraia -= dt) > 0) return; tPraia = 1;
+  if (!PRAIA.some(id => pronto[id])) return;
+  for (const a of banhistas) if (a.dead || !G.actors.includes(a)) banhistas.delete(a);
+  if (banhistas.size >= 10) return;
+  const p = G.player.inCar ? G.player.inCar.pos : G.player.pos;
+  const perto = (G.world?.blocks || []).filter(b => b.district === 'orla' && Math.hypot((b.x0 + b.x1) / 2 - p.x, (b.z0 + b.z1) / 2 - p.z) < 170);
+  if (!perto.length) return;
+  const b = perto[(Math.random() * perto.length) | 0], cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, r = Math.min(b.x1 - b.x0, b.z1 - b.z0) / 2 - 4;
+  const x = cx + (Math.random() - 0.5) * 2 * r, z = cz + (Math.random() - 0.5) * 2 * r;
+  if (Math.hypot(x - p.x, z - p.z) < 12) return; // não nasce na cara do jogador
+  praiaAgora = true;
+  let a = null; try { a = spawnActor('civil', x, z); } finally { praiaAgora = false; }
+  if (!a) return;
+  a.home = { x: cx, z: cz, r }; a.praia = true; a.goal = null; a.pace = 0.7; banhistas.add(a);
+});
 
 // sombra só de quem está perto da câmera (a sombra de pessoa longe quase não aparece e custa caro)
 const vivos = new Set(); let tSom = 0;
