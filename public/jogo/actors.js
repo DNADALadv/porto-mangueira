@@ -129,6 +129,7 @@ export class Actor {
     else if (K.monster && hasMonster(K.model || kind)) this.model = buildMonster(K.model || kind);
     else if (K.monster) this.model = buildAnimal('onca');
     else if (['onca', 'jacare', 'dino', 'chefao'].includes(kind)) this.model = buildAnimal(kind);
+    else if ((kind === 'civil' || kind === 'policia') && G.buildPedestre && (this.model = G.buildPedestre(kind))) { /* [pedestres] pessoa MakeHuman */ }
     else this.model = buildHuman(kind === 'policia' ? { shirt: 0x1d3f8f, pants: 0x101830, hat: 0x101830, tint: 0x6f8fff } : kind === 'gangue' ? { shirt: pick([0xb3141a, 0x1a1a1a]), pants: 0x2b2b2b, hat: 0xb3141a, tint: pick([0xff6b6b, 0x555555]) } : kind === 'zumbi' ? { skin: 0x7fa36a, shirt: pick([0x4a4a3a, 0x5a3a3a]), pants: 0x2a2a3a, hair: 0x223322, tint: 0x9fd08a } : { shirt: new THREE.Color().setHSL(Math.random(), 0.55, 0.5).getHex(), pants: pick([0x22303f, 0x3a2f25, 0x555555, 0x1b2a4a]), tint: pick([0xffffff, 0xffe0c0, 0xd0e0ff, 0xe8ffd8, 0xffd0e0, 0xfff2b0, 0xd8d8d8, 0xc0f0ff]), variant: kind === 'civil' ? pick(['garota', 'garota', 'michelle', 'soldier', 'soldier']) : 'soldier' });
     if (K.scale) this.model.root.scale.setScalar(K.scale);
     if (kind === 'civil') {

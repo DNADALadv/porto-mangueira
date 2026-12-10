@@ -26,13 +26,19 @@ for (const [s, S] of [['l', 'L'], ['r', 'R']]) {
 // nome no jogo -> animação da biblioteca
 const CLIPES = { Idle: 'Idle_Loop', Walk: 'Walk_Loop', Run: 'Jog_Fwd_Loop', Sprint: 'Sprint_Loop', Jab: 'Punch_Jab', Cross: 'Punch_Cross', Roll: 'Roll', Jump: 'Jump_Loop', Hit: 'Hit_Chest', Drive: 'Driving_Loop', Swim: 'Swim_Fwd_Loop', Fly: 'Spell_Simple_Idle_Loop', Hover: 'Swim_Idle_Loop', Interact: 'Interact' }; // [battle] Fly = braço esticado (voo do herói), Hover = flutuando
 
-let clipsProntos = null;
+let clipsProntos = null; const cacheClipes = {};
 function skinned(o) { let s = null; o.traverse(x => { if (!s && x.isSkinnedMesh) s = x; }); return s; }
 // conversão de animação entre esqueletos diferentes: cada osso do personagem gira, no mundo, o mesmo tanto
 // que o osso correspondente gira a partir da pose em T (assim não importa como cada esqueleto foi montado)
-function retargetar() {
+export function retargetarPara(chave, cena, nomes) { /* [pedestres] mesma conversão para outro personagem com ossos de mesmo nome */
+  if (cacheClipes[chave]) return cacheClipes[chave];
+  const salvo = clipsProntos; clipsProntos = null;
+  try { cacheClipes[chave] = retargetar(cena, nomes); } finally { clipsProntos = salvo; }
+  return cacheClipes[chave];
+}
+function retargetar(cena, nomes) {
   if (clipsProntos) return clipsProntos;
-  const src = ASSETS.gltf.heroi_anim, S = SkeletonUtils.clone(src.scene), T = SkeletonUtils.clone(ASSETS.gltf.heroi.scene);
+  const src = ASSETS.gltf.heroi_anim, S = SkeletonUtils.clone(src.scene), T = SkeletonUtils.clone(cena || ASSETS.gltf.heroi.scene);
   const mixer = new THREE.AnimationMixer(S);
   const qWorld = o => o.getWorldQuaternion(new THREE.Quaternion());
   const pose = (clip, t) => { mixer.stopAllAction(); const a = mixer.clipAction(clip); a.play(); mixer.setTime(t); S.updateMatrixWorld(true); };
@@ -46,6 +52,7 @@ function retargetar() {
   const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion();
   clipsProntos = {};
   for (const [nome, clipNome] of Object.entries(CLIPES)) {
+    if (nomes && !nomes.includes(nome)) continue;
     const clip = src.animations.find(a => a.name === clipNome); if (!clip) continue;
     const fps = 30, n = Math.max(2, Math.round(clip.duration * fps) + 1), times = new Float32Array(n);
     const vals = par.map(() => new Float32Array(n * 4));
