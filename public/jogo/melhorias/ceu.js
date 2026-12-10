@@ -51,7 +51,7 @@ function carregar() {
       blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, // fica na fila dos opacos (antes da chuva e das partículas)
     });
     domo = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), mat);
-    domo.name = 'ceuHDRI'; domo.frustumCulled = false; domo.renderOrder = 1e6 + 1; domo.visible = false; // logo depois do céu físico (que é 1e6)
+    domo.name = 'ceuHDRI'; domo.userData.semLonge = true; domo.frustumCulled = false; domo.renderOrder = 1e6 + 1; domo.visible = false; // logo depois do céu físico (que é 1e6)
     G.scene.add(domo); G.ceuDomo = domo;
   });
   L.load(BASE + 'kloofendal_env.jpg', tex => {

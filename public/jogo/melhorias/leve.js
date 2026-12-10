@@ -48,7 +48,7 @@ function coletarEstaticos() {
   for (const top of G.scene.children) {
     if (pular.has(top) || top.isCamera || top.isLight || top.name === 'aquecimento') continue;
     top.traverse(o => {
-      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || !o.geometry) return;
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isSprite || !o.geometry || o.frustumCulled === false || o.userData.semLonge) return; // [céu] domo/raio seguem a câmera: nunca somem
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       o.updateWorldMatrix(true, false);
       const sc = o.getWorldScale(o.userData._sc ||= new o.position.constructor()), r = o.geometry.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z);
