@@ -193,13 +193,16 @@ function render() {
   if (items[sel]?.cat) sel = items.findIndex((x, k) => k > sel && !x.cat);
   el.querySelector('.it.sel')?.scrollIntoView({ block: 'nearest' });
 }
+let _acOficina = null;
+const ctxOficina = () => (_acOficina ||= new (window.AudioContext || window.webkitAudioContext)());
 function buy() {
   const it = items[sel], c = open?.car; if (!it || it.cat || !c) return;
   if (it.owned || it.off) { sfx.click?.(); return; }
   if (G.money < it.price) { announce('💸 DINHEIRO INSUFICIENTE', `precisa de ${money(it.price)}`, '#ff453a'); return; }
   if (it.price) addMoney(-it.price);
   it.act(); applyTune(c);
-  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(660, a.currentTime); o.frequency.setValueAtTime(990, a.currentTime + 0.08); g.gain.setValueAtTime(0.12 * (G.muted ? 0 : 1), a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.3); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.32); o.onended = () => a.close(); } catch {} /* [battle] fecha o áudio depois do clique */
+  // um único AudioContext para a oficina inteira (criar um por clique estourava o limite do navegador)
+  if (!G.muted) try { const a = ctxOficina(); if (a.state === 'suspended') a.resume(); const S = G.settings || {}, vol = (S.volumeGeral ?? 0.8) * (S.volumeEfeitos ?? 1); const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(660, a.currentTime); o.frequency.setValueAtTime(990, a.currentTime + 0.08); g.gain.setValueAtTime(Math.max(0.0001, 0.12 * vol), a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.3); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.32); } catch {}
   render();
 }
 function move(n) { if (!items.length) return; let k = sel; do { k = (k + n + items.length) % items.length; } while (items[k].cat); sel = k; render(); }

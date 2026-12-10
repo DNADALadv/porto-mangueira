@@ -57,7 +57,7 @@ export class Player {
     if (this.dead || this.invincible) return;
     if (this.armor > 0) { const a = Math.min(this.armor, n * 0.7); this.armor -= a; n -= a; }
     this.hp -= n; sfx.hurt(); G.onPlayerHurt?.(n);
-    if (this.hp <= 0) { this.hp = 0; this.dead = true; this.killer = source; G.onPlayerDeath?.(source); }
+    if (this.hp <= 0) { this.hp = 0; this.dead = true; this.killer = source; if (this.inCar?.driver === 'player') this.inCar.driver = null; /* morto não dirige */ G.onPlayerDeath?.(source); }
   }
   enterCar(car) {
     if (car.driver && car.driver !== 'player') {
@@ -417,6 +417,7 @@ export class Player {
   }
   respawn(at) {
     this.ride = null;
+    if (this.inCar) { if (this.inCar.driver === 'player') this.inCar.driver = null; this.inCar = null; } /* morreu dentro do carro: o carro fica sem motorista (antes continuava 'player' e andava com o teclado) */
     this.dead = false; this.hp = 100; this.armor = 0; this.pos.set(at.x, 0, at.z); this.model.body.rotation.x = 0; this.model.body.position.y = 0;
     this.weapons = { soco: Infinity, machado: Infinity, pistola: 48 }; this.mag = { soco: Infinity, machado: Infinity, pistola: 12 }; this.weapon = 'pistola'; this.reloading = 0; setHeldWeapon(this.model, 'pistola'); this.invUntil = G.t + 4; this.model.root.visible = true; this.inCar = null;
   }

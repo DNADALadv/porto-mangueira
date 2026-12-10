@@ -249,6 +249,6 @@ export function setLegend(cfg) {
     <div><b class="t3">${t.lendario}+</b> ☠️ CHEFÃO + meteoros</div>
     <div class="lh">💬 CHAT</div>
     <div>!carro • !bicho • !monstro • !chuva • !sol • !policia</div>
-    <div>❤️ 300 curtidas = caixa • ➕ seguir = kit médico</div>`;
+    <div>❤️ 300 curtidas = caixa • ➕ seguir = kit médico • 🔁 compartilhar = colete</div>`;
 }
 function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

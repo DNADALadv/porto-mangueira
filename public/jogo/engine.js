@@ -131,7 +131,9 @@ export function applyQuality() {
   r.setPixelRatio(G.basePixel * (S.resolucaoAuto !== false ? G.dynScale : 1));
   const sombraAntes = r.shadowMap.enabled; r.shadowMap.enabled = !!S.sombras; G.sun.castShadow = !!S.sombras;
   r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
-  G.sun.shadow.mapSize.set(P.shadowSize, P.shadowSize); G.sun.shadow.map?.dispose(); G.sun.shadow.map = null;
+  // [desempenho] médio: mapa de sombra 1536 (Iris Xe: 2048 com PCF suave pesava; 1536 cobre os 124 m com ~8 cm por ponto)
+  const tamSombra = (S.qualidade || 'medio') === 'medio' ? Math.min(1536, P.shadowSize) : P.shadowSize;
+  G.sun.shadow.mapSize.set(tamSombra, tamSombra); G.sun.shadow.map?.dispose(); G.sun.shadow.map = null;
   G.composer?.dispose?.(); G.composer = null;
   G.bloom = null; G.grade = null;
   if (P.post) {

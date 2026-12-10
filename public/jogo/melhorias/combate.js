@@ -33,15 +33,17 @@ function A() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return ac;
 }
+// volume dos efeitos conforme as configurações (geral × efeitos), relativo ao padrão 0.8
+const volFx = () => Math.max(0.0001, ((G.settings?.volumeGeral ?? 0.8) / 0.8) * (G.settings?.volumeEfeitos ?? 1));
 function chiado(f0, f1, dur, g, tipo = 'bandpass', q = 1) {
-  if (G.muted) return; const c = A(); if (c.state === 'suspended') c.resume();
+  if (G.muted) return; const c = A(); if (c.state === 'suspended') c.resume(); g = Math.max(0.0002, g * volFx());
   const t = c.currentTime, s = c.createBufferSource(), fl = c.createBiquadFilter(), e = c.createGain();
   s.buffer = ruido; fl.type = tipo; fl.Q.value = q; fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
   e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(g, t + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(fl); fl.connect(e); e.connect(c.destination); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
 }
 function tom(f0, f1, dur, g, tipo = 'sine') {
-  if (G.muted) return; const c = A(); const t = c.currentTime, o = c.createOscillator(), e = c.createGain();
+  if (G.muted) return; g = Math.max(0.0002, g * volFx()); const c = A(); const t = c.currentTime, o = c.createOscillator(), e = c.createGain();
   o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
   e.gain.setValueAtTime(g, t); e.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(e); e.connect(c.destination); o.start(t); o.stop(t + dur + 0.05);
 }
@@ -159,6 +161,7 @@ function atordoar(a, seg) {
 function esquivar() {
   const P = G.player;
   if (!P || P.inCar || P.dead || P.swim || P.hook || st.esquiva || G.t < st.esqCd || G.paused) return;
+  if (G.heroi?.on || P.flying) return; // herói/voando: Z é supervelocidade, não esquiva
   const k = G.keys, fwd = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), side = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
   const cf = new V3(Math.sin(G.camYaw + Math.PI), 0, Math.cos(G.camYaw + Math.PI)), cr = new V3(-cf.z, 0, cf.x);
   let dir = cf.clone().multiplyScalar(fwd).add(cr.clone().multiplyScalar(side));

@@ -1,6 +1,6 @@
 // Armas: soco, pistola, escopeta, metralhadora, lança-foguetes, minigun e canhão do tanque.
 import { G, THREE, rand, sfx, explosionFx, sparks, tracer, spawnParticle, clamp } from './engine.js';
-import { rayBlock, blastProps, RAY_HIT } from './world.js';
+import { rayBlock, blastProps, RAY_HIT, terrainH } from './world.js';
 let ROCKET_GEO = null, ROCKET_MAT = null; // [battle] foguete: malha única
 
 export const WEAPONS = {
@@ -68,16 +68,16 @@ export function shoot(shooter, origin, dir, weaponId) {
     const d = dir.clone(); const s = W.spread || 0;
     d.x += rand(-s, s); d.y += rand(-s, s) * 0.6; d.z += rand(-s, s); d.normalize();
     let best = rayBlock(origin, d, W.range), hitObj = null; const hitB = RAY_HIT.b;
-    if (origin.y + d.y * best < 0 || d.y < 0) { const tg = -origin.y / d.y; if (tg > 0 && tg < best) best = tg; }
+    if (d.y < 0) { const tg = (terrainH(origin.x, origin.z) - origin.y) / d.y; if (tg > 0 && tg < best) best = tg; } /* chão no terreno de onde saiu o tiro (antes y=0 fixo) */
     for (const a of G.actors) {
       if (a === shooter || a.dead) continue;
       const sc = a.K.scale || 1;
-      const t = raySphere(origin, d, tmp.set(a.pos.x, a.model.height * 0.5 * sc, a.pos.z), (a.radius + 0.35) * (a.model.biped ? 1.2 : 1) * Math.max(1, sc * 0.8));
+      const t = raySphere(origin, d, tmp.set(a.pos.x, (a.pos.y || 0) + a.model.height * 0.5 * sc, a.pos.z), (a.radius + 0.35) * (a.model.biped ? 1.2 : 1) * Math.max(1, sc * 0.8)); /* altura relativa ao pé (morro/telhado) */
       if (t < best) { best = t; hitObj = a; }
     }
     for (const c of G.cars) {
       if (c === G.player.inCar && isPlayer) continue;
-      const t = raySphere(origin, d, tmp.set(c.pos.x, c.y + 0.9, c.pos.z), c.radius * 0.75);
+      const t = raySphere(origin, d, tmp.set(c.pos.x, (c.pos.y || 0) + (c.y || 0) + 0.9, c.pos.z), c.radius * 0.75);
       if (t < best) { best = t; hitObj = c; }
     }
     if (isPlayer) for (const pr of G.mp?.list() || []) {
@@ -87,7 +87,7 @@ export function shoot(shooter, origin, dir, weaponId) {
     }
     if (!isPlayer) {
       const P = G.player; const target = P.inCar ? P.inCar : P;
-      const t = raySphere(origin, d, tmp.set(target.pos.x, P.inCar ? 1 : 1.3, target.pos.z), P.inCar ? P.inCar.radius * 0.75 : 0.7);
+      const t = raySphere(origin, d, tmp.set(target.pos.x, (target.pos.y || 0) + (P.inCar ? 1 : 1.3), target.pos.z), P.inCar ? P.inCar.radius * 0.75 : 0.7);
       if (t < best) { best = t; hitObj = target; }
     }
     const end = origin.clone().addScaledVector(d, Math.min(best, W.range));
@@ -153,9 +153,9 @@ export function updateProjectiles(dt) {
   for (let i = G.projectiles.length - 1; i >= 0; i--) {
     const p = G.projectiles[i]; p.life -= dt;
     const stepLen = p.vel.length() * dt, dir = p.vel.clone().normalize();
-    let hit = rayBlock(p.pos, dir, stepLen) < stepLen || p.pos.y < 0.2 || p.life <= 0;
-    if (!hit) for (const a of G.actors) if (!a.dead && a !== p.owner && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) < a.radius + 0.6 && p.pos.y < a.model.height * (a.K.scale || 1) + 0.5) { hit = true; break; }
-    if (!hit) for (const c of G.cars) if (!c.falling && c !== G.player.inCar && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < c.radius * 0.8 && p.pos.y < 2.5) { hit = true; break; }
+    let hit = rayBlock(p.pos, dir, stepLen) < stepLen || p.pos.y < terrainH(p.pos.x, p.pos.z) + 0.2 || p.life <= 0; /* explode no terreno (morro), não só em y=0 */
+    if (!hit) for (const a of G.actors) if (!a.dead && a !== p.owner && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) < a.radius + 0.6 && p.pos.y < (a.pos.y || 0) + a.model.height * (a.K.scale || 1) + 0.5 && p.pos.y > (a.pos.y || 0) - 0.5) { hit = true; break; }
+    if (!hit) for (const c of G.cars) if (!c.falling && c !== G.player.inCar && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < c.radius * 0.8 && p.pos.y < (c.pos.y || 0) + 2.5 && p.pos.y > (c.pos.y || 0) - 0.5) { hit = true; break; }
     if (hit) { explode(p.pos.clone(), p.W.radius, p.W.dmg, p.owner); G.scene.remove(p.m); G.projectiles.splice(i, 1); continue; }
     p.pos.addScaledVector(p.vel, dt); p.vel.y -= 2 * dt;
     p.m.position.copy(p.pos);

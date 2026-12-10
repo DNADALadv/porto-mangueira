@@ -14,7 +14,8 @@ const MODELOS = {
 // tipo de árvore do jogo → modelos (sorteados por árvore, sempre o mesmo para a mesma árvore)
 const TROCA = { palmeira: ['palm4', 'palm4', 'palm1'], grande: ['tree_street', 'tree_street', 'arvore_copa'], pequena: ['tree_street'] };
 const ESCALA_TIPO = { palmeira: 1, grande: 1, pequena: 0.7 };
-const RAIO = { baixo: 0, medio: 90, alto: 140, ultra: 220 }, CAP = 110;
+// [desempenho] Iris Xe: raio e quantidade menores no médio; sombra das árvores reais só no alto/ultra
+const RAIO = { baixo: 0, medio: 60, alto: 140, ultra: 220 }, CAP = 60, CAP_Q = { medio: 30, alto: 40, ultra: 60 };
 const pronto = {}, pools = {};
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -48,8 +49,8 @@ function criarPools() {
     if (!pronto[nome]) continue;
     const partes = preparar(nome), meshes = [];
     for (const p of partes) {
-      const im = new THREE.InstancedMesh(p.geo, p.mat, CAP); im.count = 0; im.castShadow = true; im.receiveShadow = true;
-      im.frustumCulled = false; // (a caixa muda conforme a câmera anda; são poucas e ficam sempre perto)
+      const im = new THREE.InstancedMesh(p.geo, p.mat, CAP); im.count = 0; im.castShadow = false; im.receiveShadow = true;
+      im.frustumCulled = true; // [desempenho] a esfera é recalculada a cada vez que o pool é preenchido (atualizar)
       G.scene.add(im); meshes.push(im);
     }
     pools[nome] = { meshes, usados: [] };
@@ -61,13 +62,13 @@ function modeloDe(t) { const L = TROCA[t.kind]; if (!L) return null; const h = M
 let tUpd = 0, reais = new Set(), qAnt = null;
 function atualizar() {
   const W = G.world, cam = G.camera?.position; if (!W?.trees || !cam) return;
-  const q = G.settings?.qualidade || 'medio', R = RAIO[q] ?? 90;
+  const q = G.settings?.qualidade || 'medio', R = RAIO[q] ?? 60, cap = Math.min(CAP, CAP_Q[q] ?? 30), sombra = q === 'alto' || q === 'ultra';
   // quais árvores ficam reais agora (as mais perto, até a capacidade de cada modelo)
   const cand = [];
   if (R > 0) for (const t of W.trees) { if (t.broken || !t.ims?.length) continue; const d = (t.x - cam.x) ** 2 + (t.z - cam.z) ** 2; if (d < R * R) { const m = modeloDe(t); if (m) cand.push([d, t, m]); } }
   cand.sort((a, b) => a[0] - b[0]);
   const novos = new Set(), porModelo = {};
-  for (const [, t, m] of cand) { porModelo[m] = porModelo[m] || []; if (porModelo[m].length < CAP) { porModelo[m].push(t); novos.add(t); } }
+  for (const [, t, m] of cand) { porModelo[m] = porModelo[m] || []; if (porModelo[m].length < cap) { porModelo[m].push(t); novos.add(t); } }
   const sujos = new Set();
   // as que saíram do raio voltam a ser a árvore leve
   for (const t of reais) if (!novos.has(t) && !t.broken) for (const [im, i] of t.ims) { im.setMatrixAt(i, t._m0); sujos.add(im); }
@@ -81,6 +82,8 @@ function atualizar() {
     for (const im of P.meshes) {
       for (let i = 0; i < L.length; i++) { const t = L[i]; _e.set(0, t.r || 0, 0); _q.setFromEuler(_e); _m.compose(_v.set(t.x, 0.15, t.z), _q, _s.setScalar((t.s || 1) * ESCALA_TIPO[t.kind])); im.setMatrixAt(i, _m); }
       im.count = L.length; im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere(); // [desempenho] recorte pela tela com a esfera das árvores atuais
+      if (im.castShadow !== sombra) { im.castShadow = sombra; G.renderer && (G.renderer.shadowMap.needsUpdate = true); }
     }
   }
 }

@@ -506,7 +506,7 @@ export function buildWorld() {
     if (bz === N - 1) return bx < N / 2 ? 'orla' : 'porto';
     if (d < 4.6) return 'centro';
     if (bx >= N - 6 && bz >= N / 2) return 'porto';
-    if (bx >= N - 7 && bz < 7) return 'morro';
+    if (bx === 0 && bz >= 10 && bz <= 13) return 'morro'; /* [coerencia] casinhas na borda oeste, no pé da favela do morro (antes ficavam no nordeste, no plano, longe dela) */
     if (bz < N / 2 && bx < N / 2) return 'residencial';
     if (bx < 4 || bz < 3) return 'residencial';
     return 'comercial';
@@ -598,9 +598,9 @@ export function buildWorld() {
         bb.shop = Math.random() < 0.8;
         buildings.push(bb);
       }
-      if (Math.random() < 0.5) trees.push({ x: x0 + 1.6, z: z0 + rand(8, BLOCK - 8), kind: pick(['pequena', 'palmeira']) });
+      if (Math.random() < 0.5) trees.push({ x: x0 + 1.6, z: z0 + BLOCK * pick([0.5, 0.88]), kind: pick(['pequena', 'palmeira']) }); /* [coerencia] entre os postes */
     }
-    if (Math.random() < 0.55) trees.push({ x: x0 + rand(8, BLOCK - 8), z: z0 + 1.6, kind: pick(['pequena', 'pequena', 'palmeira']) });
+    if (Math.random() < 0.55) trees.push({ x: x0 + BLOCK * pick([0.31, 0.69]), z: z0 + 1.6, kind: pick(['pequena', 'pequena', 'palmeira']) }); /* [coerencia] entre os postes (antes podia nascer em cima de um) */
   }
 
   // ---------- contêineres (uma malha só) ----------
@@ -959,6 +959,13 @@ function terrainShader(mat) {
 }
 // floresta nos morros (instanciada por região; sem colisão para ficar leve)
 // rochedos de verdade nas montanhas (Sketchfab "Rockcliff", CC BY 4.0): dá para subir e parar em cima
+// [coerencia] áreas construídas fora da cidade (favela do morro, mansões, ferro-velho): sem mata nem pedras dentro
+const SEM_MATA = [
+  { x0: -HALF - 190, x1: -HALF - 4, z0: 30, z1: 300 },     // favela
+  { x0: HALF + 140, x1: HALF + 345, z0: -465, z1: 655, soPedra: true }, // mansões (a mata dali é limpa só em volta de cada uma)
+  { x0: -HALF - 45, x1: -HALF - 5, z0: -55, z1: 0 },       // ferro-velho
+];
+export const semMata = (x, z, m = 0, pedra = false) => SEM_MATA.some(r => (pedra || !r.soPedra) && x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m);
 function scatterRocks(scene, W) {
   const src = ASSETS.gltf.x_rockcliff?.scene; if (!src) return;
   src.updateMatrixWorld(true);
@@ -968,7 +975,7 @@ function scatterRocks(scene, W) {
   for (let k = 0; k < 4000 && spots.length < 70; k++) {
     const x = rand(-1550, 1550), z = rand(-1550, HALF + 60), h = terrainH(x, z);
     if (Math.abs(x) < HALF + 60 && z > -HALF - 60) continue; // fora da cidade
-    if (h < 6 || h > 190) continue;
+    if (h < 6 || h > 190 || semMata(x, z, 25, true)) continue;
     if (serraRoad(x, z).d < 22 || Math.hypot(x - VILA.x, z - VILA.z) < VILA.r + 30) continue; // [battle] estrada e vila livres
     if (spots.some(p => Math.hypot(p.x - x, p.z - z) < 60)) continue;
     const tall = rand(14, 42), s = tall / size.y;
@@ -1002,7 +1009,7 @@ function buildForest(scene, W, leafMat) {
     const ang = rand(0, 6.28), rr = HALF + 30 + Math.pow(Math.random(), 1.8) * 1000;
     const x = clamp(Math.cos(ang) * rr * 1.15, -1650, 1650), z = clamp(Math.sin(ang) * rr * 1.15, -1650, HALF + 70), h = terrainH(x, z);
     if (Math.abs(x) < HALF + 30 && z > -HALF - 30 && z < HALF + 20) continue;
-    if (h > 170 || h < 0.6) continue;
+    if (h > 170 || h < 0.6 || semMata(x, z, 2)) continue;
     if (z < -HALF && (serraRoad(x, z).d < 10 || Math.hypot(x - VILA.x, z - VILA.z) < VILA.r + 6)) continue; // [battle] estrada e vila livres
     if (z > HALF + 10) { if (Math.random() < 0.6) kinds.palmeira.push({ x, z, y: h }); continue; }
     if (noise2(x * 1.7 + 50, z * 1.7) < 0.36) continue; // clareiras
@@ -1093,13 +1100,21 @@ export function randomRoadPoint() {
   return Math.random() < 0.5 ? { x: roadC(i) + rand(-5, 5), z: along } : { x: along, z: roadC(i) + rand(-5, 5) };
 }
 export function randomSidewalkPoint(near, radius = 120) {
+  // perto de alguém: sorteia só as quadras vizinhas (±1 célula, ou mais se o raio for grande); antes sorteava o mapa inteiro e quase sempre falhava
+  const BL = G.world.blocks, span = Math.max(1, Math.ceil(radius / STEP));
+  const cx = near ? Math.round((near.x - blockMin(0) - BLOCK / 2) / STEP) : 0, cz = near ? Math.round((near.z - blockMin(0) - BLOCK / 2) / STEP) : 0;
   for (let k = 0; k < 30; k++) {
-    const b = pick(G.world.blocks);
+    let b;
+    if (near) {
+      const bx = clamp(cx + randInt(-span, span), 0, N - 1), bz = clamp(cz + randInt(-span, span), 0, N - 1);
+      b = BL[bx * N + bz]; if (!b || b.bx !== bx || b.bz !== bz) b = BL.find(q => q.bx === bx && q.bz === bz);
+      if (!b) continue;
+    } else b = pick(BL);
     const side = randInt(0, 3), t = rand(0, 1);
     const p = side === 0 ? { x: b.x0 - 2, z: lerp2(b.z0, b.z1, t) } : side === 1 ? { x: b.x1 + 2, z: lerp2(b.z0, b.z1, t) } : side === 2 ? { x: lerp2(b.x0, b.x1, t), z: b.z0 - 2 } : { x: lerp2(b.x0, b.x1, t), z: b.z1 + 2 };
     if (!near || Math.hypot(p.x - near.x, p.z - near.z) < radius) return p;
   }
-  return { x: near?.x || 0, z: near?.z || 0 };
+  return null; /* quem chama trata a falha (pausa curta / pula o spawn) */
 }
 export function freePointNear(p, minD = 8, maxD = 25) {
   for (let k = 0; k < 40; k++) {

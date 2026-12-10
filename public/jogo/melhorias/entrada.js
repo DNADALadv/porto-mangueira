@@ -32,7 +32,7 @@ Player.prototype.update = function (dt) {
   if (c.wreck || !G.cars.includes(c) || Math.abs(c.speed) > 4 || this.dead || this.pos.distanceTo(door) > 9 || G.keys.KeyS) { this._entering = null; return _upd.call(this, dt); }
   E.t += dt;
   // câmera continua com o mouse
-  const M = G.mouse, sens = G.settings?.sensibilidade || 1; G.camYaw -= M.dx * 0.0025 * sens; G.camPitch = Math.max(-0.35, Math.min(1.1, G.camPitch + M.dy * 0.002 * sens)); M.dx = M.dy = 0;
+  const M = G.mouse, sens = G.settings?.sensibilidade || 1; G.camYaw -= M.dx * 0.0025 * sens; G.camPitch = Math.max(-0.35, Math.min(1.1, G.camPitch + M.dy * 0.002 * sens * (G.settings?.inverterY ? -1 : 1))); M.dx = M.dy = 0; // respeita "inverter mouse"
   if (E.phase === 'walk') {
     const to = door.clone().sub(this.pos); to.y = 0; const d = to.length();
     if (d > 0.12 && E.t < 1.4) {

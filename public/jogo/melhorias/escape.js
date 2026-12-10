@@ -37,7 +37,7 @@ function criarMotor() {
 }
 function pipoco(forte, longe = 0) {
   if (G.muted) return; const c = A(); if (c.state === 'suspended') c.resume();
-  const t = c.currentTime + rnd(0, 0.02), g = (forte ? 0.5 : 0.28) * (1 - longe);
+  const t = c.currentTime + rnd(0, 0.02), g = (forte ? 0.5 : 0.28) * (1 - longe) * ((G.settings?.volumeGeral ?? 0.8) / 0.8) * (G.settings?.volumeEfeitos ?? 1); // segue o volume dos efeitos
   if (g < 0.02) return;
   const s = c.createBufferSource(), bp = c.createBiquadFilter(), e = c.createGain();
   s.buffer = ruido; bp.type = 'bandpass'; bp.frequency.value = rnd(900, 2200); bp.Q.value = 1.2;
@@ -111,7 +111,7 @@ function atualizarRonco(c, acel, dt) {
   motor.o1.frequency.setTargetAtTime(f, t, 0.03); motor.o2.frequency.setTargetAtTime(f / 2, t, 0.03); motor.o3.frequency.setTargetAtTime(f * 1.5, t, 0.03);
   motor.lp.frequency.setTargetAtTime(380 + giro * (acel ? 0.32 : 0.16), t, 0.05);
   motor.lfoG.gain.setTargetAtTime(giro < 1800 ? 0.35 : 0.05, t, 0.2);
-  motor.ganho.gain.setTargetAtTime(G.muted || G.paused ? 0 : (0.05 + (acel ? 0.09 : 0.03)) * (G.settings?.volMotor ?? 1), t, 0.06);
+  motor.ganho.gain.setTargetAtTime(G.muted || G.paused ? 0 : (0.05 + (acel ? 0.09 : 0.03)) * (G.settings?.volumeMotor ?? 0.8) / 0.8 * ((G.settings?.volumeGeral ?? 0.8) / 0.8), t, 0.06); // chave certa: volumeMotor
 }
 // o motor comum do jogo fica mudo nos carros de potência (o ronco esportivo assume)
 G.motorEsportivo = c => ehPotente(c);

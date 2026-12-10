@@ -7,6 +7,7 @@ import { spawnActor } from '../actors.js';
 import { retargetarPara } from '../heroi.js';
 import { HAND_ROLL, HAND_OFF } from '../models.js';
 import { onFrame } from './fx.js';
+import { preset } from '../settings.js';
 
 // (enfermeira e idoso ficaram de fora: usam um coque e uma boina com licença AGPL3, que não serve para jogo)
 const CIVIS = ['ped_h_casual', 'ped_h_moletom', 'ped_h_polo', 'ped_h_social', 'ped_h_terno',
@@ -30,10 +31,13 @@ function preparar(id) {
     if (/hair|eyebrow|olhos/i.test(n) || o.material.alphaTest > 0 || o.material.transparent) { o.material.transparent = false; o.material.alphaTest = 0.5; o.material.depthWrite = true; }
     if (/hair|eyebrow/i.test(n)) o.material.side = THREE.DoubleSide;
     o.material.roughness = Math.max(0.55, o.material.roughness ?? 1); o.material.metalness = 0;
+    // [desempenho] esfera de recorte calculada UMA vez na pose original (aumentada para caber andar/correr): as cópias herdam
+    if (o.isSkinnedMesh) { try { o.computeBoundingSphere(); if (o.boundingSphere) o.boundingSphere.radius *= 1.6; } catch {} }
+    else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
   });
   const box = new THREE.Box3().setFromObject(sc), h = box.max.y - box.min.y;
   const mulher = /_m_|praia_m/.test(id);
-  const clips = retargetarPara('ped_' + id, sc, ['Idle', 'Walk', 'Run']);
+  const clips = retargetarPara('ped_' + id, sc, ['Idle', 'Walk', 'Run'], true);
   info[id] = { escala: (mulher ? ALTURA.mulher : ALTURA.homem) / h, piso: box.min.y, clips, mulher };
   return info[id];
 }
@@ -43,8 +47,9 @@ function construir(id) {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const model = SkeletonUtils.clone(ASSETS.gltf['ped_' + id].scene);
   model.scale.setScalar(I.escala); model.position.y = -I.piso * I.escala;
-  const sombra = [];
-  model.traverse(o => { if (o.isMesh) { o.castShadow = false; if (/Corpo|roupa/i.test(o.material?.name || '')) sombra.push(o); o.receiveShadow = true; o.frustumCulled = false; } });
+  const sombra = [], malhas = [];
+  // [desempenho] antes nunca saía do desenho (frustumCulled = false): agora some fora da tela (esfera aumentada no preparar)
+  model.traverse(o => { if (o.isMesh) { o.castShadow = false; malhas.push(o); if (/Corpo|roupa/i.test(o.material?.name || '')) sombra.push(o); o.receiveShadow = true; o.frustumCulled = !o.isSkinnedMesh || !!o.boundingSphere; } });
   body.add(model); model.updateMatrixWorld(true);
   const mixer = new THREE.AnimationMixer(model), actions = {};
   for (const [n, c] of Object.entries(I.clips)) actions[n] = mixer.clipAction(c);
@@ -60,7 +65,8 @@ function construir(id) {
     hand.add(gun);
   }
   const bones = { rArm: bone('upperarm_r'), rFore: bone('lowerarm_r'), rHand: hand, lArm: bone('upperarm_l'), lFore: bone('lowerarm_l') };
-  const R = { root, body, parts: { gun }, bones, mixer, actions, current: 'Idle', height: I.mulher ? 1.66 : 1.8, biped: true, gltf: true, female: I.mulher, makehuman: id, sombra };
+  const R = { root, body, parts: { gun }, bones, mixer, actions, current: 'Idle', height: I.mulher ? 1.66 : 1.8, biped: true, gltf: true, female: I.mulher, makehuman: id, sombra, malhas };
+  if (!I.compilado) { I.compilado = true; G.precompilar?.(root); } // [desempenho] 1º de cada tipo: prepara o shader em paralelo
   vivos.add(R); return R;
 }
 
@@ -101,10 +107,14 @@ const vivos = new Set(); let tSom = 0;
 onFrame(dt => {
   if ((tSom -= dt) > 0 || !G.camera) return; tSom = 0.5;
   const c = G.camera.position;
+  // [desempenho] respeita a qualidade (sombraPessoas: 0 no baixo) e reaplica sempre: o main.js liga a sombra de TODAS as
+  // malhas do ator perto do jogador; aqui só corpo/roupa projetam (cabelo, olhos etc. não)
+  const lim = Math.min(35, preset().sombraPessoas || 0), lim2 = lim * lim;
   for (const m of vivos) {
     if (!m.root.parent) { vivos.delete(m); continue; }
-    const perto = m.root.position.distanceToSquared(c) < 35 * 35;
-    if (m._som !== perto) { m._som = perto; for (const o of m.sombra) o.castShadow = perto; }
+    const perto = lim > 0 && m.root.position.distanceToSquared(c) < lim2;
+    m._som = perto;
+    for (const o of m.malhas || m.sombra) { const s = perto && m.sombra.includes(o); if (o.castShadow !== s) o.castShadow = s; }
   }
 });
 

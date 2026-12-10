@@ -56,7 +56,7 @@ Player.prototype.update = function (dt) {
   const p = peers().get(this.carona);
   if (!p || !p.veh || !p.tgt?.v || this.dead || this.inCar) { descer(this); return _upd.call(this, dt); }
   // mouse da câmera
-  const M = G.mouse, sens = G.settings?.sensibilidade || 1; G.camYaw -= M.dx * 0.0025 * sens; G.camPitch = Math.max(-0.35, Math.min(1.1, G.camPitch + M.dy * 0.002 * sens)); M.dx = M.dy = 0;
+  const M = G.mouse, sens = G.settings?.sensibilidade || 1; G.camYaw -= M.dx * 0.0025 * sens; G.camPitch = Math.max(-0.35, Math.min(1.1, G.camPitch + M.dy * 0.002 * sens * (G.settings?.inverterY ? -1 : 1))); M.dx = M.dy = 0; // respeita "inverter mouse"
   this.pos.copy(p.pos); this.yaw = p.vyaw || 0;
   placeSeated(this.model, p.veh, p.pos, p.vyaw || 0);
   this.model.root.visible = !G.fp;
@@ -198,8 +198,9 @@ onFrame(dt => {
   for (const [id, o] of pcs) {
     const p = peers().get(id); if (!p || !o.pan) continue;
     if (o.pan.positionX) { o.pan.positionX.setValueAtTime(p.pos.x, t); o.pan.positionY.setValueAtTime(p.pos.y + 1.7, t); o.pan.positionZ.setValueAtTime(p.pos.z, t); }
+    if (o.gain) o.gain.gain.value = G.muted ? 0 : 1.6 * (G.settings?.volumeGeral ?? 0.8) / 0.8; // voz respeita o mudo (K) e o volume geral
     // falando: o nome dele ganha um 🔊
     o.an.getByteTimeDomainData(o.buf); let s = 0; for (const v of o.buf) s = Math.max(s, Math.abs(v - 128));
-    const talk = s > 10; if (talk !== o.talk) { o.talk = talk; p.label?.material && (p.label.material.opacity = talk ? 1 : 0.85); if (talk && !o.warned) { o.warned = true; G.feed?.(`🔊 <b>${p.name}</b> está falando (aperte I para responder)`, 'chat'); } }
+    const talk = s > 10; if (talk !== o.talk) { o.talk = talk; p.label?.material && (p.label.material.opacity = talk ? 1 : 0.85); if (talk && !o.warned) { o.warned = true; G.feed?.(`🔊 <b>${String(p.name ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}</b> está falando (aperte I para responder)`, 'chat'); } }
   }
 });

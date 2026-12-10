@@ -25,7 +25,7 @@ function audio() {
   master.connect(comp); comp.connect(out); out.connect(ac.destination);
   return ac;
 }
-const vol = () => (G.muted ? 0 : (G.settings?.volRadio ?? 0.7));
+const vol = () => (G.muted ? 0 : (G.settings?.volRadio ?? 0.7) * ((G.settings?.volumeGeral ?? 0.8) / 0.8)); // rádio também segue o volume geral
 
 // ---------- etiqueta na tela ----------
 let tag = null, tagT = 0;

@@ -18,6 +18,7 @@ const ARMAS = {
 };
 const BRACO = /arm|sleeve|glove|hand|knuckle|cloth|watch|body|shirt/i;
 const estado = {}; // f -> 'baixando' | 'pronto' | 'falhou'
+const rigs = new Map(); // id da arma -> braços/arma já montados (reaproveitados na troca)
 
 function nomeEstado(raw) {
   let n = raw.toLowerCase(); const b = n.lastIndexOf('|'); if (b >= 0) n = n.slice(b + 1);
@@ -121,7 +122,7 @@ function tocar(R, n, fade = 0.12, ts = 1) {
 
 // chamado pelo viewmodel.js
 G.fpReal = {
-  ARMAS, recarregar() { if (window.__vm) window.__vm.id = undefined; }, /* (para ajustar o enquadramento no console) */
+  ARMAS, recarregar() { rigs.clear(); if (window.__vm) window.__vm.id = undefined; }, /* (para ajustar o enquadramento no console) */
   tem: id => !!ARMAS[id] && estado[ARMAS[id].f] !== 'falhou',
   pronto: id => !!ARMAS[id] && estado[ARMAS[id].f] === 'pronto',
   pedir(id) { // baixa em segundo plano; quando chega, o viewmodel remonta
@@ -129,7 +130,13 @@ G.fpReal = {
     estado[A.f] = 'baixando';
     loadGLTF('fp_' + A.f, '/jogo/assets/unity/fps/' + A.f + '.glb').then(g => { estado[A.f] = g ? 'pronto' : 'falhou'; if (g && window.__vm) window.__vm.id = undefined; });
   },
-  montar(id) { try { return montar(id); } catch (e) { console.warn('[fpsreal]', id, e); estado[ARMAS[id].f] = 'falhou'; return null; } },
+  montar(id) {
+    // [desempenho] cada arma é montada UMA vez (antes: clonava modelo + materiais e medida de novo a cada troca de arma);
+    // na troca, reaproveita e toca o saque (Equip) de novo. Nada é descartado (modelo/geometria do glTF são compartilhados)
+    const c = rigs.get(id);
+    if (c) { c.mixer.stopAllAction(); c.atual = null; c.recarregando = false; c.ocupadoAte = 0; tocar(c, c.acts.Equip ? 'Equip' : 'Idle', 0.05); return c; }
+    try { const r = montar(id); if (r) { rigs.set(id, r); G.precompilar?.(r.g); } return r; } catch (e) { console.warn('[fpsreal]', id, e); estado[ARMAS[id].f] = 'falhou'; return null; }
+  },
   tiro(R) { if (R.recarregando) return; if (!tocar(R, 'Fire', 0.03)) return; },
   atualizar(R, dt, P, moving, running, ads, VM) {
     const W = WEAPONS[R.id] || {}, agora = performance.now();

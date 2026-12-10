@@ -1,6 +1,6 @@
 // Pessoas e bichos: modelos em blocos, animação, inteligência (pedestres, gangue, polícia, zumbis, onças, jacarés, dinossauro, chefão).
 import { G, THREE, rand, randInt, pick, clamp, angleDiff, makeLabel, sfx, spawnParticle, short } from './engine.js';
-import { collideCircle, randomSidewalkPoint, rayBlock, terrainH } from './world.js';
+import { collideCircle, randomSidewalkPoint, rayBlock, terrainH, WATER_Y } from './world.js';
 import { buildQAnimal, hasQA, animateQA } from './models.js';
 import { shoot } from './weapons.js';
 import { hasHumanModel, buildGltfHuman, animateGltfHuman, setHeldWeapon, aimGltfHuman, buildMonster, animateMonster, hasMonster } from './models.js';
@@ -91,9 +91,9 @@ function animateAnimal(m, phase, move, attacking) {
 
 // ---------- tipos de personagem ----------
 export const KINDS = {
-  civil:   { hp: 40, speed: 2.2, run: 6.2, radius: 0.45, hostile: false },
-  gangue:  { hp: 70, speed: 3, run: 6, radius: 0.45, hostile: true, ranged: true, weapon: 'pistola', reward: 60 },
-  policia: { hp: 90, speed: 3, run: 6.5, radius: 0.45, hostile: 'wanted', ranged: true, weapon: 'pistola', reward: 40 },
+  civil:   { hp: 40, speed: 1.5, run: 6.2, /* passo de calcada (2.2 caia na animacao de correr) */ radius: 0.45, hostile: false },
+  gangue:  { hp: 70, speed: 1.8, run: 6, radius: 0.45, hostile: true, ranged: true, weapon: 'pistola', reward: 60 },
+  policia: { hp: 90, speed: 1.7, run: 6.5, radius: 0.45, hostile: 'wanted', ranged: true, weapon: 'pistola', reward: 40 },
   zumbi:   { hp: 60, speed: 2, run: 3.6, radius: 0.45, hostile: true, melee: 12, reach: 1.6, reward: 20 },
   onca:    { hp: 90, speed: 4, run: 9.5, radius: 0.8, hostile: true, melee: 15, reach: 2.2, reward: 80 },
   jacare:  { hp: 140, speed: 2, run: 5.5, radius: 0.9, hostile: true, melee: 22, reach: 2.8, reward: 100 },
@@ -118,7 +118,12 @@ export const KINDS = {
   chefao:  { hp: 4500, speed: 3, run: 6.5, radius: 3.2, hostile: true, melee: 55, reach: 8, reward: 3000, scale: 2.8, carSmash: true, boss: true },
 };
 
-const _aim = new THREE.Vector3();
+const _aim = new THREE.Vector3(), _los = new THREE.Vector3(), _o = new THREE.Vector3();
+// direção de fuga que não entra na água: testa o rumo pedido e desvia aos poucos até achar chão seco
+function rumoSeco(x, z, yaw) {
+  for (const off of [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, Math.PI]) { const a = yaw + off; if (terrainH(x + Math.sin(a) * 3, z + Math.cos(a) * 3) >= WATER_Y) return a; }
+  return yaw;
+}
 export class Actor {
   constructor(kind, x, z, opts = {}) {
     const K = KINDS[kind];
@@ -164,7 +169,7 @@ export class Actor {
     this.hp -= amount;
     spawnParticle({ pos: this.pos.clone().setY(this.model.height * 0.6 * (this.K.scale || 1)), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: this.model.biped ? 0xb3141a : 0x8a1010, size: 0.15, life: 0.4, gravity: 12 });
     if (this.kind === 'civil' || (this.K.animal && !this.K.hostile)) { this.state = 'flee'; this.fleeFrom = source?.pos?.clone() || G.player.pos.clone(); }
-    if (source === G.player && this.kind === 'policia') G.addWanted(0.25);
+    if (source === G.player && this.kind === 'policia' && !(G.t - (this._wantT ?? -9) < 0.5)) { this._wantT = G.t; G.addWanted(0.25); } /* no máximo 1x a cada 0,5 s por policial (escopeta/minigun davam 5 estrelas num instante) */
     if (this.hp <= 0) this.die(source);
   }
   die(source) {
@@ -192,7 +197,7 @@ export class Actor {
       if (this.deadT > 18) m.root.position.y -= dt * 0.5;
       return;
     }
-    let speed = 0, aiming = false;
+    let speed = 0, aiming = false, moveOff = 0; /* moveOff: anda de lado em relação a para onde olha */
     const target = P.inCar ? P.inCar.pos : P.pos;
     const dx = target.x - this.pos.x, dz = target.z - this.pos.z, d = Math.hypot(dx, dz);
     if (this.stay) { speed = 0; }
@@ -205,11 +210,26 @@ export class Actor {
         speed = d > ideal + 4 ? this.K.run : d < ideal - 6 ? -this.K.speed : 0;
         aiming = d < 45;
         this.fireCd -= dt;
-        if (aiming && this.fireCd <= 0) {
-          this.fireCd = rand(0.6, 1.3);
-          const origin = this.pos.clone().setY(1.6);
-          const aim = new THREE.Vector3(target.x, P.inCar ? 1 : 1.3, target.z).sub(origin).normalize();
-          const spread = 0.04 + d / 900; aim.x += rand(-spread, spread); aim.y += rand(-spread, spread); aim.z += rand(-spread, spread);
+        // linha de visão a cada 0,3 s: não atira através de parede; sem visão anda de lado (contorna a quina)
+        const tY = target.y + (P.inCar ? 1 : 1.3), oY = this.pos.y + 1.6;
+        if ((this.losT = (this.losT ?? rand(0, 0.3)) - dt) <= 0) {
+          this.losT = 0.3; _los.set(target.x - this.pos.x, tY - oY, target.z - this.pos.z); const L3 = _los.length();
+          _o.set(this.pos.x, oY, this.pos.z); this.los = L3 < 0.5 || !(rayBlock(_o, _los.divideScalar(L3), L3) < L3 - 0.5);
+        }
+        if (this.los === false && aiming) {
+          if (!((this.strafeT = (this.strafeT ?? 0) - dt) > 0)) { this.strafeT = rand(1.5, 3); this.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+          moveOff = this.strafeDir * (d > ideal ? 1 : Math.PI / 2); speed = this.K.run * 0.6;
+        }
+        this.seenT = this.los === false || !aiming ? 0 : (this.seenT || 0) + dt;
+        // polícia: no máximo 3 atirando ao mesmo tempo
+        let canFire = this.los !== false;
+        if (canFire && this.kind === 'policia' && !(this.shootUntil > G.t)) { let n = 0; for (const o of G.actors) if (o !== this && o.kind === 'policia' && !o.dead && o.shootUntil > G.t) n++; canFire = n < 3; }
+        if (aiming && canFire && this.fireCd <= 0) {
+          this.fireCd = rand(0.6, 1.3); if (this.kind === 'policia') this.shootUntil = G.t + 1.5;
+          const origin = this.pos.clone().setY(oY);
+          const aim = new THREE.Vector3(target.x, tY, target.z).sub(origin).normalize();
+          // polícia: mira melhora com o tempo vendo o jogador (0,12 → 0,04 em 3 s)
+          const spread = (this.kind === 'policia' ? 0.12 - 0.08 * Math.min(1, this.seenT / 3) : 0.04) + d / 900; aim.x += rand(-spread, spread); aim.y += rand(-spread, spread); aim.z += rand(-spread, spread);
           shoot(this, origin, aim.normalize(), this.weapon);
         }
       } else {
@@ -245,15 +265,22 @@ export class Actor {
         if (this.state === 'chat' && this.chatWith) { const o = this.chatWith; this.yaw += angleDiff(this.yaw, Math.atan2(o.x - this.pos.x, o.z - this.pos.z)) * Math.min(1, dt * 4); if (Math.random() < dt * 0.06) this.say(pick(CHAT_LINES), 4); }
         if (this.stopT <= 0 || G.raining && this.state === 'chat') { this.state = 'idle'; this.goal = null; this.nextStop = rand(10, 30); }
       } else if (this.state === 'flee' && this.fleeFrom) {
-        const a = Math.atan2(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z);
+        // foge por 4-7 s; encostado na parede segue ao longo dela; nunca corre para dentro da água
+        if (this.fleeT == null) this.fleeT = rand(4, 7);
+        let a = Math.atan2(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z);
+        if (this.wallT > 0) { this.wallT -= dt; a = this.wallYaw; }
+        a = rumoSeco(this.pos.x, this.pos.z, a);
         this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 5); speed = this.K.run;
-        if (Math.hypot(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z) > 60) this.state = 'idle';
+        if ((this.fleeT -= dt) <= 0 || Math.hypot(this.pos.x - this.fleeFrom.x, this.pos.z - this.fleeFrom.z) > 60) { this.state = 'idle'; this.fleeT = null; this.wallT = 0; this.goal = null; }
       } else {
         if (!this.goal || Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < 2) this.goal = this.home ? { x: this.home.x + rand(-this.home.r, this.home.r), z: this.home.z + rand(-this.home.r, this.home.r) } : randomSidewalkPoint(this.pos, 40);
-        const a = Math.atan2(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
-        this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 3); speed = this.K.speed * (this.pace || 1) * (G.raining && this.kind === 'civil' ? 1.35 : 1); // na chuva anda mais rápido
-        // de vez em quando para (olhar o celular, olhar a vitrine)
-        if (this.kind === 'civil' && (this.nextStop -= dt) <= 0) { this.state = 'pause'; this.stopT = rand(2, 7); }
+        if (!this.goal) { this.state = 'pause'; this.stopT = rand(0.4, 1.2); } /* sem ponto de calçada por perto: para um instante e tenta de novo (antes virava para +Z) */
+        else {
+          const a = Math.atan2(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
+          this.yaw += angleDiff(this.yaw, a) * Math.min(1, dt * 3); speed = this.K.speed * (this.pace || 1) * (G.raining && this.kind === 'civil' ? 1.35 : 1); // na chuva anda mais rápido
+          // de vez em quando para (olhar o celular, olhar a vitrine)
+          if (this.kind === 'civil' && (this.nextStop -= dt) <= 0) { this.state = 'pause'; this.stopT = rand(2, 7); }
+        }
       }
     } else if (this.K.animal) { // [battle] bicho: pasta perto de casa, para para comer, foge de tiro e de quem chega correndo
       const P0 = P.inCar ? P.inCar.pos : P.pos, dp = Math.hypot(P0.x - this.pos.x, P0.z - this.pos.z);
@@ -276,9 +303,15 @@ export class Actor {
     if (Math.abs(this.vs) < 0.01 && speed === 0) this.vs = 0;
     speed = this.vs;
     // movimento + colisão
-    this.pos.x += Math.sin(this.yaw) * speed * dt; this.pos.z += Math.cos(this.yaw) * speed * dt;
+    this.pos.x += Math.sin(this.yaw + moveOff) * speed * dt; this.pos.z += Math.cos(this.yaw + moveOff) * speed * dt;
     const hit = this.kind === 'fantasma' ? null : collideCircle(this.pos, this.radius, 0, true); // [battle] sem barreira invisível (vila e bichos fora da cidade)
     if (hit && this.kind === 'civil' && this.state !== 'flee') this.goal = null;
+    if (hit && moveOff) this.strafeDir = -(this.strafeDir || 1); /* bateu andando de lado: troca o lado */
+    // fugindo e bateu na parede: segue ao longo dela (para o lado mais perto de onde ia) em vez de ficar empurrando
+    if (hit && this.state === 'flee' && (hit.nx || hit.nz)) {
+      const t1 = Math.atan2(-hit.nz, hit.nx), t2 = Math.atan2(hit.nz, -hit.nx);
+      this.wallYaw = Math.abs(angleDiff(this.yaw, t1)) < Math.abs(angleDiff(this.yaw, t2)) ? t1 : t2; this.wallT = 0.7;
+    }
     this.phase += dt * (Math.abs(speed) * 1.6 + 0.0001);
     this.attacking = Math.max(0, (this.attacking || 0) - dt);
     // [fantasma] altura: todo mundo acompanha o terreno (antes ficavam enterrados nos morros e na mata, invisíveis);
@@ -293,7 +326,7 @@ export class Actor {
     if (this.phone) this.phone.visible = this.state === 'pause' && !G.raining;
     if (m.biped) {
       animateHuman(m, this.phase, Math.min(1, Math.abs(speed) / 3), aiming, this.kind === 'zumbi');
-      if (m.gltf && aiming && this.K.ranged) { const tg = P.inCar ? P.inCar.pos : P.pos; _aim.set(tg.x - this.pos.x, (P.inCar ? 1 : 1.3) - 1.5, tg.z - this.pos.z).normalize(); aimGltfHuman(m, _aim, this.weapon); }
+      if (m.gltf && aiming && this.K.ranged) { const tg = P.inCar ? P.inCar.pos : P.pos; _aim.set(tg.x - this.pos.x, (tg.y - this.pos.y) + (P.inCar ? 1 : 1.3) - 1.5, tg.z - this.pos.z).normalize(); aimGltfHuman(m, _aim, this.weapon); }
     } else if (m.qa) animateQA(m, Math.abs(speed), this.K.run, this.attacking > 0, false, this.state === 'graze', dt);
     else if (m.monster) animateMonster(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0, G.t);
     else animateAnimal(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0);

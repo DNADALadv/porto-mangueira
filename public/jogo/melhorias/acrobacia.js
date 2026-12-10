@@ -14,7 +14,7 @@ function A() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return ac;
 }
-const volume = () => (G.muted ? 0 : 1);
+const volume = () => (G.muted ? 0.0001 : Math.max(0.0001, ((G.settings?.volumeGeral ?? 0.8) / 0.8) * (G.settings?.volumeEfeitos ?? 1))); // respeita as configurações de volume
 function pancada(k) {
   const c = A(), t = c.currentTime, g = 0.25 + 0.55 * k;
   const o = c.createOscillator(), og = c.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.25);

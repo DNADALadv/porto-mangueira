@@ -64,14 +64,16 @@ function planejar(info) {
   }
   // ferro-velho no pé do morro oeste (ao sul da favela) e carcaças largadas na beira da cidade
   const car = () => CARCACAS[(rnd() * CARCACAS.length) | 0];
-  for (let i = 0; i < 14; i++) {
+  // [coerencia] ferro-velho organizado: lote cercado, carcaças em fileiras com corredor no meio, portão virado para a cidade
+  for (const cx of [-HALF - 19, -HALF - 25, -HALF - 34, -HALF - 40]) for (let j = 0; j < 4; j++) {
     const n = car(); if (!info[n]) continue; const s = info[n].size;
-    const x = -HALF - 16 - (i % 4) * 5.5 - rnd() * 1.5, z = -40 + Math.floor(i / 4) * 7 + rnd() * 2, rot = rnd() * Math.PI * 2;
+    const x = cx + (rnd() - 0.5) * 0.6, z = -49 + j * 3.1 + (rnd() - 0.5) * 0.3, rot = Math.PI / 2 + (rnd() - 0.5) * 0.2 + (rnd() < 0.5 ? Math.PI : 0);
     L.push({ nome: n, x, z, y: terrainH(x, z) - 0.05, rot, w: s.x, d: s.z, h: s.y, carro: true });
   }
   for (let i = 0; i < 10; i++) {
     const n = car(); if (!info[n]) continue; const s = info[n].size, lado = i % 4, t = (rnd() - 0.5) * HALF * 1.6, off = HALF + 5 + rnd() * 5;
     const [x, z] = lado === 0 ? [off, t] : lado === 1 ? [-off, t - 200] : lado === 2 ? [t, -off] : [off + 3, t + 120];
+    if ((lado === 1 && z > -70 && z < 310) || (lado === 2 && Math.abs(x - 216) < 25)) continue; /* [coerencia] nem na frente da favela/ferro-velho nem na entrada da estrada da serra */
     L.push({ nome: n, x, z, y: terrainH(x, z) - 0.05, rot: rnd() * Math.PI * 2, w: s.x, d: s.z, h: s.y, carro: true });
   }
   return L;
@@ -122,7 +124,20 @@ function montar() {
     for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, _m); _p.setFromMatrixPosition(_m); if (dentro(_p.x, _p.z)) { im.setMatrixAt(i, _m.makeScale(0, 0, 0)); mudou = true; } }
     if (mudou) im.instanceMatrix.needsUpdate = true;
   }
-  G.scene.add(root); G.mansoes = root; G.mansoesLugares = lugares; G.recoletarEstaticos?.();
+  { /* [coerencia] cerca de chapa em volta do ferro-velho, com portão virado para a cidade */
+    const X0 = -HALF - 44, X1 = -HALF - 14, Z0 = -54, Z1 = -35, P = 2, pecas = [];
+    const lado = (xa, za, xb, zb, porta) => { const n = Math.round(Math.hypot(xb - xa, zb - za) / P); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = xa + (xb - xa) * t, z = za + (zb - za) * t; if (porta && porta(x, z)) continue; pecas.push({ x, z, rot: Math.atan2(xb - xa, zb - za) }); } };
+    lado(X0, Z0, X1, Z0); lado(X0, Z1, X1, Z1); lado(X0, Z0, X0, Z1); lado(X1, Z0, X1, Z1, (x, z) => z > -48 && z < -41);
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 2.2, P), new THREE.MeshStandardMaterial({ color: 0x7a7468, roughness: 0.7, metalness: 0.4 }), pecas.length);
+    const _q2 = new THREE.Quaternion(), _p2 = new THREE.Vector3(), _s2 = new THREE.Vector3(1, 1, 1), _y = new THREE.Vector3(0, 1, 0);
+    pecas.forEach((p, i) => { _q2.setFromAxisAngle(_y, p.rot); im.setMatrixAt(i, _m.compose(_p2.set(p.x, terrainH(p.x, p.z) + 1.0, p.z), _q2, _s2)); });
+    im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true; root.add(im);
+    const hy = terrainH(-HALF - 30, -45) + 2.2;
+    addCollider({ x0: X0 - 0.2, x1: X1 + 0.2, z0: Z0 - 0.2, z1: Z0 + 0.2, h: hy }); addCollider({ x0: X0 - 0.2, x1: X1 + 0.2, z0: Z1 - 0.2, z1: Z1 + 0.2, h: hy });
+    addCollider({ x0: X0 - 0.2, x1: X0 + 0.2, z0: Z0, z1: Z1, h: hy }); addCollider({ x0: X1 - 0.2, x1: X1 + 0.2, z0: Z0, z1: -48, h: hy }); addCollider({ x0: X1 - 0.2, x1: X1 + 0.2, z0: -41, z1: Z1, h: hy });
+  }
+  G.precompilar?.(root); // [desempenho] shaders das mansões preparados em paralelo antes do 1º desenho
+  G.scene.add(root); G.mansoes = root; G.mansoesLugares = lugares; G.recoletarEstaticos?.(); G.recoletarLonge?.(); G.recoletarPropsSombra?.();
   console.log('[mansoes]', lugares.filter(l => !l.carro).length, 'mansões,', lugares.filter(l => l.carro).length, 'carcaças,', root.children.length, 'desenhos');
 }
 

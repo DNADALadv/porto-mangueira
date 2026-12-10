@@ -30,13 +30,33 @@ let clipsProntos = null; const cacheClipes = {};
 function skinned(o) { let s = null; o.traverse(x => { if (!s && x.isSkinnedMesh) s = x; }); return s; }
 // conversão de animação entre esqueletos diferentes: cada osso do personagem gira, no mundo, o mesmo tanto
 // que o osso correspondente gira a partir da pose em T (assim não importa como cada esqueleto foi montado)
-export function retargetarPara(chave, cena, nomes) { /* [pedestres] mesma conversão para outro personagem com ossos de mesmo nome */
+export function retargetarPara(chave, cena, nomes, alinhar) { /* [pedestres] mesma conversão para outro personagem com ossos de mesmo nome */
   if (cacheClipes[chave]) return cacheClipes[chave];
+  // [desempenho] personagens MakeHuman com o mesmo esqueleto (nomes + giros de repouso iguais) dão a MESMA conversão:
+  // calcula uma vez e reaproveita (antes cada pedestre novo refazia tudo = engasgo de centenas de ms)
+  const ass = assinatura(cena, nomes, alinhar);
+  if (ass && cacheAssin.has(ass)) return (cacheClipes[chave] = cacheAssin.get(ass));
   const salvo = clipsProntos; clipsProntos = null;
-  try { cacheClipes[chave] = retargetar(cena, nomes); } finally { clipsProntos = salvo; }
+  try { cacheClipes[chave] = retargetar(cena, nomes, alinhar); } finally { clipsProntos = salvo; }
+  if (ass) cacheAssin.set(ass, cacheClipes[chave]);
   return cacheClipes[chave];
 }
-function retargetar(cena, nomes) {
+const cacheAssin = new Map(), _qa0 = new THREE.Quaternion(), _pa0 = new THREE.Vector3();
+function assinatura(cena, nomes, alinhar) {
+  if (!cena) return null;
+  const ossos = []; cena.updateMatrixWorld(true);
+  cena.traverse(o => { if (o.isBone) ossos.push(o); });
+  if (!ossos.length) return null;
+  const r = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
+  const partes = ossos.map(b => {
+    const q = b.quaternion, raiz = !b.parent?.isBone; // osso raiz: giro no mundo do pai também conta
+    if (raiz && b.parent) b.parent.getWorldQuaternion(_qa0); else _qa0.identity();
+    const d = _pa0.copy(b.position).normalize(); // direção do osso no pai (o "alinhar" usa as direções dos braços)
+    return b.name + ':' + [q.x, q.y, q.z, q.w, d.x, d.y, d.z, ...(raiz ? [_qa0.x, _qa0.y, _qa0.z, _qa0.w] : [])].map(r).join(',');
+  }).sort();
+  return (alinhar ? 'A|' : 'T|') + (nomes || []).join(',') + '|' + partes.join(';');
+}
+function retargetar(cena, nomes, alinhar) {
   if (clipsProntos) return clipsProntos;
   const src = ASSETS.gltf.heroi_anim, S = SkeletonUtils.clone(src.scene), T = SkeletonUtils.clone(cena || ASSETS.gltf.heroi.scene);
   const mixer = new THREE.AnimationMixer(S);
@@ -46,10 +66,25 @@ function retargetar(cena, nomes) {
   const tpose = src.animations.find(a => a.name === 'A_TPose');
   if (tpose) pose(tpose, 0); else S.updateMatrixWorld(true);
   T.updateMatrixWorld(true);
+  // [amarrados] personagem com braços abaixados (pose em A, ex.: MakeHuman): abre os braços até a mesma pose em T das
+  // animações antes de converter; sem isso cada giro levava o braço para dentro do corpo (braços "amarrados")
+  if (alinhar) for (const [osso, filho] of [['clavicle_', 'upperarm_'], ['upperarm_', 'lowerarm_'], ['lowerarm_', 'hand_'], ['hand_', 'middle_01_']]) for (const s of ['l', 'r']) {
+    const tb = T.getObjectByName(osso + s), tc = T.getObjectByName(filho + s), sb = S.getObjectByName(MAP[osso + s]), sc = S.getObjectByName(MAP[filho + s]);
+    if (!tb || !tc || !sb || !sc || !tb.parent) continue;
+    const wp = o => o.getWorldPosition(new THREE.Vector3());
+    const dT = wp(tc).sub(wp(tb)).normalize(), dS = wp(sc).sub(wp(sb)).normalize();
+    const nova = new THREE.Quaternion().setFromUnitVectors(dT, dS).multiply(qWorld(tb));
+    tb.quaternion.copy(qWorld(tb.parent).invert().multiply(nova)); T.updateMatrixWorld(true);
+  }
   const ossosT = []; T.traverse(o => { if (o.isBone) ossosT.push(o); });
   const par = ossosT.filter(b => MAP[b.name] && S.getObjectByName(MAP[b.name])).map(b => ({ b, s: S.getObjectByName(MAP[b.name]), restS: null, restT: qWorld(b), local0: b.quaternion.clone() }));
   for (const p of par) p.restS = qWorld(p.s).invert();
-  const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+  const _q = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _vp = new THREE.Vector3(), _vs = new THREE.Vector3();
+  // [desempenho] em vez de atualizar a matriz de cada osso (e de todos os filhos dele) a cada quadro de cada animação,
+  // acompanha só os giros no mundo, osso por osso, na ordem pai → filho (mesmo resultado, muito menos conta)
+  const idxT = new Map(ossosT.map((b, i) => [b, i])), alvoI = new Map(par.map((p, i) => [p.b, i]));
+  const paiFixo = ossosT.map(b => (b.parent && !idxT.has(b.parent) ? b.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion()));
+  const localT = ossosT.map(b => b.quaternion.clone()), mundoT = ossosT.map(() => new THREE.Quaternion()), alvoW = par.map(() => new THREE.Quaternion());
   clipsProntos = {};
   for (const [nome, clipNome] of Object.entries(CLIPES)) {
     if (nomes && !nomes.includes(nome)) continue;
@@ -59,12 +94,13 @@ function retargetar(cena, nomes) {
     for (let f = 0; f < n; f++) {
       const t = Math.min(clip.duration, f / fps); times[f] = t;
       pose(clip, t);
-      par.forEach((p, i) => {
-        _q.copy(qWorld(p.s)).multiply(p.restS).multiply(p.restT);          // giro no mundo aplicado à pose de referência do personagem
-        p.b.parent.getWorldQuaternion(_pq); _q.premultiply(_pq.invert());   // volta para o espaço do pai
-        p.b.quaternion.copy(_q); p.b.updateMatrixWorld(true);
-        _q.toArray(vals[i], f * 4);
-      });
+      // giro no mundo aplicado à pose de referência do personagem (S já foi atualizado no pose())
+      for (let i = 0; i < par.length; i++) { const p = par[i]; p.s.matrixWorld.decompose(_vp, _qs, _vs); alvoW[i].copy(_qs).multiply(p.restS).multiply(p.restT); }
+      for (let j = 0; j < ossosT.length; j++) {
+        const b = ossosT[j], pi = idxT.get(b.parent), pw = pi !== undefined ? mundoT[pi] : paiFixo[j], k = alvoI.get(b);
+        if (k !== undefined) { mundoT[j].copy(alvoW[k]); _q.copy(pw).invert().multiply(alvoW[k]); _q.toArray(vals[k], f * 4); } // volta para o espaço do pai
+        else mundoT[j].copy(pw).multiply(localT[j]);
+      }
     }
     par.forEach(p => { p.b.quaternion.copy(p.local0); }); T.updateMatrixWorld(true);
     clipsProntos[nome] = new THREE.AnimationClip(nome, clip.duration, par.map((p, i) => new THREE.QuaternionKeyframeTrack(p.b.name + '.quaternion', times, vals[i])));

@@ -19,6 +19,9 @@ const isSab = ev => String(config?.sabotage?.gifts || '').split(',').map(plain).
 const queue = [];
 function enqueue(fn) { if (queue.length < 60) queue.push(fn); }
 setInterval(() => { if (!G.paused && queue.length) { try { queue.shift()(); } catch (e) { console.error(e); } } }, 350);
+// eventos da live que chegam com o jogo pausado: guardados (nunca descartados) e processados ao despausar
+const pausedEvents = [];
+setInterval(() => { if (!G.paused && pausedEvents.length) { const ev = pausedEvents.shift(); try { handleEvent(ev); } catch (e) { console.error(e); } } }, 400);
 
 const P = () => G.player;
 const here = () => (P().inCar ? P().inCar.pos : P().pos);
@@ -91,21 +94,41 @@ const likeAcc = { n: 0 };
 const chatCd = new Map();
 function cool(id, key, sec) { const k = id + key, t = Date.now(); if (t - (chatCd.get(k) || 0) < sec * 1000) return false; chatCd.set(k, t); return true; }
 
+// combos: nível calculado pelas moedas acumuladas do combo; o efeito só dispara quando o nível sobe
+const comboTier = new Map(); // `${user}:${gift}` -> { t, at }
 socket.on('event', ev => {
-  if (G.paused && ev.type !== 'viewers') return;
+  if (G.paused) {
+    // presentes, seguidores e compartilhamentos nunca se perdem; chat/curtidas pausados são ignorados
+    if (ev.type === 'gift' || ev.type === 'follow' || ev.type === 'share') { if (pausedEvents.length < 300) pausedEvents.push(ev); }
+    return;
+  }
+  handleEvent(ev);
+});
+function handleEvent(ev) {
   if (ev.type === 'gift') {
     G.forceOutside?.(); // presente chegou: o streamer sai de casa para ver a ação
-    const t = tierOf(ev.coins);
     if (!isSab(ev)) G.addMoney?.(Math.min(20000, Math.max(50, ev.coins * 30)), 'presente');
-    if (isSab(ev)) SAB[t](ev); else HELP[t](ev);
+    let t = tierOf(ev.coins), fire = true;
+    if (ev.combo) {
+      const k = `${ev.user.id}:${ev.giftId}`, now = Date.now();
+      for (const [kk, v] of comboTier) if (now - v.at > 20000) comboTier.delete(kk); // combos esquecidos
+      const prev = comboTier.get(k);
+      t = tierOf(ev.streakCoins ?? ev.coins);
+      fire = !prev || t > prev.t;
+      if (ev.repeatEnd) comboTier.delete(k); else comboTier.set(k, { t: Math.max(t, prev?.t ?? -1), at: now });
+      if (!fire && ev.repeatEnd) feed(`🎁 <b>${esc(ev.user.name)}</b> fechou o combo de ${esc(ev.giftName)} (${ev.streakCoins} 🪙)`, 'help');
+    }
+    if (fire) { if (isSab(ev)) SAB[t](ev); else HELP[t](ev); }
     G.onGift?.(ev, t);
   } else if (ev.type === 'like') {
     likeAcc.n += ev.count;
     while (likeAcc.n >= 300) { likeAcc.n -= 300; const q = freePointNear(here(), 4, 10); G.dropPickup(q.x, q.z, pick(['municao', 'dinheiro', 'vida']), '❤️ curtidas'); feed('❤️ As curtidas mandaram uma caixa!', 'help'); }
   } else if (ev.type === 'follow') {
+    if (!cool(ev.user.id, 'follow', 600)) return; // seguir/deixar de seguir repetido não vira fábrica de kits
     const q = freePointNear(here(), 4, 10); G.dropPickup(q.x, q.z, 'vida', `➕ ${short(ev.user.name, 12)}`);
     feed(`➕ <b>${esc(ev.user.name)}</b> seguiu e mandou um kit médico`, 'help');
   } else if (ev.type === 'share') {
+    if (!cool(ev.user.id, 'share', 600)) return;
     const q = freePointNear(here(), 4, 10); G.dropPickup(q.x, q.z, 'colete', `🔁 ${short(ev.user.name, 12)}`);
     feed(`🔁 <b>${esc(ev.user.name)}</b> compartilhou e mandou um colete`, 'help');
   } else if (ev.type === 'chat') {
@@ -113,13 +136,16 @@ socket.on('event', ev => {
     if (cmd === '!carro' && cool(ev.user.id, 'carro', 45) && cool('', 'carroG', 4)) { dropCar(here(), `💬 ${short(ev.user.name, 12)}`); feed(`💬 <b>${esc(ev.user.name)}</b> usou !carro`, 'chat'); return; }
     if (cmd === '!bicho' && cool(ev.user.id, 'bicho', 60) && cool('', 'bichoG', 6)) { const q = freePointNear(here(), 25, 40); spawnActor('onca', q.x, q.z, { hpMul: 0.6, label: `🐆 de ${short(ev.user.name, 10)}`, labelColor: '#ff6b6b' }); feed(`💬 <b>${esc(ev.user.name)}</b> soltou uma onça (!bicho)`, 'sab'); return; }
     if (cmd === '!monstro' && cool(ev.user.id, 'monstro', 60) && cool('', 'monstroG', 6)) { const k = pick(['fantasma', 'esqueleto', 'zumbi3d', 'alien']); const q = freePointNear(here(), 25, 40); spawnActor(k, q.x, q.z, { hpMul: 0.7, label: `${MON_LABEL[k]} de ${short(ev.user.name, 10)}`, labelColor: '#ff6b6b' }); feed(`💬 <b>${esc(ev.user.name)}</b> soltou um monstro (!monstro)`, 'sab'); return; }
+    // clima fixo nas configurações: !chuva/!sol são ignorados em silêncio
+    const climaAuto = (G.settings?.clima ?? 'auto') === 'auto';
+    if ((cmd === '!chuva' || cmd === '!sol') && !climaAuto) return;
     if (cmd === '!chuva' && cool('', 'tempo', 20)) { G.raining = true; feed(`🌧️ <b>${esc(ev.user.name)}</b> fez chover`, 'chat'); return; }
     if (cmd === '!sol' && cool('', 'tempo', 20)) { G.raining = false; feed(`☀️ <b>${esc(ev.user.name)}</b> trouxe o sol`, 'chat'); return; }
-    if (cmd === '!policia' && cool(ev.user.id, 'pol', 90)) { G.addWanted(1); feed(`🚓 <b>${esc(ev.user.name)}</b> chamou a polícia!`, 'sab'); return; }
+    if (cmd === '!policia' && cool(ev.user.id, 'pol', 90) && cool('', 'polG', 20)) { G.addWanted(1); feed(`🚓 <b>${esc(ev.user.name)}</b> chamou a polícia!`, 'sab'); return; }
     // mensagem comum: um pedestre perto "fala" o comentário
     G.chatBubble?.(ev.user.name, txt);
     feed(`💬 <b>${esc(short(ev.user.name, 14))}</b>: ${esc(short(txt, 60))}`, 'chat');
   }
-});
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 export { socket, explode, spawnCar };

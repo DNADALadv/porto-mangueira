@@ -116,7 +116,7 @@ function setHero(on, skin = 'trovao') {
   if (!on) { stopFly(P); endSwing(P); stopBeam(P); G.pararFogo?.(); }
   if (on && skin === 'montaria') startFly(P);
   if (on && skin !== 'trovao' && skin !== 'montaria') G.announce?.(skin === 'nemesis' ? '🐉 NEMESIS' : '🔥 DRAGÃO GUERREIRO', 'U = próxima skin • mirar + clique = FOGO • clique = SUPER SOCO • Z = super velocidade • Espaço 2x voa', skin === 'nemesis' ? '#ff4b1f' : '#ffb020');
-  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'U = próxima skin (Nemesis, Dragão Guerreiro) • Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia' : 'U vira herói de novo • 4 invoca o dragão', on ? '#18c6d8' : '#aaa');
+  if (skin === 'trovao' || !on) G.announce?.(on ? '⚡ TROVÃO — MODO HERÓI' : 'MODO HERÓI DESLIGADO', on ? 'U = próxima skin (Nemesis, Dragão Guerreiro) • Espaço 2x voa • Z supervelocidade • clique = SUPER SOCO • Espaço = SUPER PULO • mirar + clique = raio • X = teia' : 'U vira herói de novo • 0 invoca o dragão', on ? '#18c6d8' : '#aaa');
   burst(0.6, 1800, 0.25, 'highpass', 6000);
 }
 G.setHero = setHero;

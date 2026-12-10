@@ -11,7 +11,7 @@ let lista = null, t = 0, qAnt = null;
 function coletar() {
   lista = [];
   G.scene.traverse(o => {
-    if (!o.isInstancedMesh || o.count < 2) return;
+    if (!o.isInstancedMesh || o.count < 2 || (G.mansoes && o.parent === G.mansoes)) return; // (mansões têm o próprio detalhe por distância)
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
     if (!o.boundingSphere) o.computeBoundingSphere?.();
     const s = o.boundingSphere || o.geometry.boundingSphere; if (!s) return;
@@ -34,6 +34,8 @@ onFrame(dt => {
   }
   if (q !== qAnt) { qAnt = q; lista = null; } // trocou a qualidade: recoleta (alguns módulos recriam malhas)
 });
+// [desempenho] módulos que montam malhas instanciadas depois (favela, mansões...) chamam isto para entrarem no corte por distância
+G.recoletarLonge = () => { lista = null; t = 0.5; };
 
 // ---------------------------------------------------------------- PRÉDIOS E DETALHES LONGE
 // medido: ~690 objetos dentro da visão = ~1.600 desenhos por quadro com a sombra. O que está além da distância da qualidade
@@ -92,7 +94,14 @@ G.recoletarPropsSombra = () => { propsSombra = null; };
 // ---------------------------------------------------------------- VIDRO "TRANSMISSION" → VIDRO TRANSPARENTE
 // medido: alguns modelos baixados (carros/barcos) vêm com vidro de transmissão. Basta UM desses na tela para o three.js
 // desenhar a cidade inteira DUAS vezes por quadro (passada extra de refração). Troca por vidro transparente comum: mesma cara, metade do custo.
-const vidroVisto = new WeakSet(); let tVidro = 0;
+const vidroVisto = new WeakSet(); let tVidro = 0, nVidro = 0;
+// [desempenho] varrer a cena inteira a cada 2-3 s custava um pico: agora só os objetos novos (filhos diretos da cena que ainda
+// não foram vistos) a cada passada, e a cena inteira só a cada ~12-15 s (pega peças penduradas depois em grupos antigos)
+function percorrer(vistos, tudo, fn) {
+  if (tudo) { G.scene.traverse(fn); for (const top of G.scene.children) vistos.add(top); return; }
+  for (const top of G.scene.children) if (!vistos.has(top)) { vistos.add(top); top.traverse(fn); }
+}
+const topVidro = new WeakSet(), topTex = new WeakSet();
 function trocarVidro(m) {
   if (vidroVisto.has(m)) return; vidroVisto.add(m);
   if (!(m.transmission > 0)) return;
@@ -103,7 +112,7 @@ function trocarVidro(m) {
 }
 onFrame(dt => {
   if (!G.scene || (tVidro -= dt) > 0) return; tVidro = 2;
-  G.scene.traverse(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) trocarVidro(m); });
+  percorrer(topVidro, nVidro++ % 6 === 0, o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) trocarVidro(m); });
 });
 
 // ---------------------------------------------------------------- MEMÓRIA DE VÍDEO + PREPARO DE SHADER
@@ -182,18 +191,26 @@ function instalar() {
   return true;
 }
 G._instalarShaderAsync = instalar;
+// [desempenho] prepara (em paralelo) os shaders de um grupo grande ANTES dele aparecer: mansões, braços da 1ª pessoa,
+// 1º pedestre de cada tipo. Usa o mesmo alvo de desenho do jogo (senão o three.js prepara uma variante que nunca é usada).
+G.precompilar = obj => {
+  const R = G.renderer; if (!obj || !R || !G.scene || !G.camera || !paralelo || typeof R.compileAsync !== 'function') return;
+  const alvo = R.getRenderTarget();
+  try { R.setRenderTarget(G.composer?.renderTarget1 || null); R.compileAsync(obj, G.camera, G.scene).catch(() => {}); }
+  catch {} finally { R.setRenderTarget(alvo); }
+};
 const _inst = setInterval(() => { if (instalar()) clearInterval(_inst); }, 20);
 
 // ---------------------------------------------------------------- TEXTURAS ENVIADAS AOS POUCOS (baixo/médio)
 // medido: ao chegar num lugar novo (praia, vila) ~60 texturas subiam de uma vez = engasgo de ~130 ms. Com as texturas de 512 px
 // (assets/leve) tudo cabe na memória da placa, então elas são enviadas antes, 1 por quadro, em segundo plano.
 const TEXS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'specularIntensityMap', 'specularColorMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'lightMap'];
-const filaTex = [], naFilaTex = new WeakSet(); let tTex = 3;
+const filaTex = [], naFilaTex = new WeakSet(); let tTex = 3, nTex = 0;
 onFrame(dt => {
   const R = G.renderer, q = G.settings?.qualidade; if (!R || !G.scene || q === 'ultra') return;
   if ((tTex -= dt) <= 0) {
     tTex = 3;
-    G.scene.traverse(o => {
+    percorrer(topTex, nTex++ % 5 === 0, o => {
       const ms = o.material; if (!ms) return;
       for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of TEXS) {
         const t = m[k]; if (!t || !t.isTexture || naFilaTex.has(t) || t.isRenderTargetTexture || !t.image) continue;

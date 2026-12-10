@@ -1,7 +1,7 @@
 // Porto Mangueira — Caos ao Vivo. Loop principal: junta cidade, jogador, pessoas, carros, polícia, itens e a live.
 import { dynamicResolution } from './engine.js';
 import { G, THREE, render, applyQuality, applyLook, applyVolumes, QUALITY, loadSounds, updateAmbience, initEngine, updateSky, updateEffects, rand, randInt, pick, clamp, sfx, setVolume, engineSound, makeLabel, short } from './engine.js';
-import { buildWorld, preloadWorld, randomSidewalkPoint, randomRoadPoint, freePointNear, HALF } from './world.js';
+import { buildWorld, preloadWorld, randomSidewalkPoint, randomRoadPoint, freePointNear, HALF, terrainH } from './world.js';
 import { spawnActor, spawnChatGroup } from './actors.js';
 import { prepareCars } from './models.js';
 import { spawnHeli, makeHelipad } from './heli.js';
@@ -87,7 +87,7 @@ G.dropPickup = (x, z, type, label) => {
   m.position.y = 1; m.castShadow = true; g.add(m);
   const l = makeLabel(`${PICK[type][0]} ${label || ''}`.trim(), '#fff', 'rgba(0,0,0,.55)', 0.8); l.position.y = 2.3; g.add(l);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 30, 6), new THREE.MeshBasicMaterial({ color: PICK[type][1], transparent: true, opacity: 0.25 })); beam.position.y = 15; g.add(beam);
-  g.position.set(x, 0, z); G.scene.add(g);
+  g.position.set(x, Math.max(terrainH(x, z), G.pisoTopo?.(x, z) || 0), z); G.scene.add(g); /* acompanha o chão (morro/calçada); a caixa já flutua 1 m acima */
   G.pickups.push({ x, z, type, g, m, t: 0 });
 };
 // ---------- dinheiro no chão (maço de notas que cai dos NPCs) ----------
@@ -98,7 +98,8 @@ G.dropCash = (x, z, amount) => {
   const g = new THREE.Group();
   const n = amount > 150 ? 3 : amount > 60 ? 2 : 1;
   for (let i = 0; i < n; i++) { const m = new THREE.Mesh(cashGeo, cashMat); m.position.set(rand(-0.12, 0.12), 0.04 + i * 0.075, rand(-0.08, 0.08)); m.rotation.y = rand(-0.4, 0.4); m.castShadow = true; g.add(m); const b = new THREE.Mesh(bandGeo, bandMat); b.position.copy(m.position); b.rotation.y = m.rotation.y; g.add(b); }
-  g.position.set(x + rand(-0.6, 0.6), 0.25, z + rand(-0.6, 0.6)); g.rotation.y = rand(0, 6.28); G.scene.add(g);
+  { const cx = x + rand(-0.6, 0.6), cz = z + rand(-0.6, 0.6); g.position.set(cx, Math.max(terrainH(cx, cz), G.pisoTopo?.(cx, cz) || 0) + 0.25, cz); } /* em cima do chão real (antes y fixo 0,25: sumia no morro) */
+  g.rotation.y = rand(0, 6.28); G.scene.add(g);
   G.cash.push({ g, x: g.position.x, z: g.position.z, amount, t: 0 });
 };
 function updateCash(dt) {
@@ -120,6 +121,14 @@ function collect(k) {
 }
 
 // ---------- pessoas e trânsito ao redor do jogador ----------
+// ponto dentro do que a câmera vê (até 100 m): ninguém pode "nascer" na frente do jogador
+const _fr = new THREE.Frustum(), _frM = new THREE.Matrix4(), _frS = new THREE.Sphere(new THREE.Vector3(), 1.6);
+G.noCampoDeVisao = (x, z, r = 100) => {
+  const c = G.camera; if (!c || Math.hypot(x - c.position.x, z - c.position.z) > r) return false;
+  _frM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); _fr.setFromProjectionMatrix(_frM);
+  _frS.center.set(x, terrainH(x, z) + 1, z); return _fr.intersectsSphere(_frS);
+};
+const carroPerto = (x, z, r = 10) => G.cars.some(c => Math.hypot(c.pos.x - x, c.pos.z - z) < r);
 G.spawnCivilian = (x, z, flee) => { const a = spawnActor('civil', x, z); if (flee) { a.state = 'flee'; a.fleeFrom = G.player.pos.clone(); } return a; };
 function populate() {
   if (G.interior) return; // dentro de casa/loja a cidade fica congelada
@@ -143,13 +152,13 @@ function populate() {
   const civ = G.actors.filter(a => a.kind === 'civil' && !a.dead).length;
   const maxCiv = Math.round(preset().pessoas * G.settings.densidadePessoas);
   // [melhorias] cria no máximo 2 pessoas, 1 carro e 2 estacionados por vez (antes vinha tudo junto, 1x por segundo = engasgo)
-  for (let i = civ, n = 0; i < maxCiv && n < 2; i++, n++) { const q = randomSidewalkPoint(p, 110); if (near(q, 35)) continue; if (Math.random() < 0.12 && !G.raining && maxCiv - i >= 3) { i += spawnChatGroup(q.x, q.z).length - 1; } else G.spawnCivilian(q.x, q.z); }
+  for (let i = civ, n = 0; i < maxCiv && n < 2; i++, n++) { const q = randomSidewalkPoint(p, 110); if (!q || near(q, 35) || G.noCampoDeVisao(q.x, q.z)) continue; if (Math.random() < 0.12 && !G.raining && maxCiv - i >= 3) { i += spawnChatGroup(q.x, q.z).length - 1; } else G.spawnCivilian(q.x, q.z); }
   const traffic = G.cars.filter(c => c.driver === 'npc').length;
   const maxTraffic = Math.round(preset().transito * G.settings.densidadeTransito);
   for (let i = traffic, n = 0; i < maxTraffic && n < 1; i++, n++) {
     const L = pick(W.lanes), along = clamp((L.axis === 'x' ? p.z : p.x) + rand(-150, 150), -HALF + 10, HALF - 10);
     const x = L.axis === 'x' ? L.c : along, z = L.axis === 'x' ? along : L.c;
-    if (near({ x, z }, 45)) continue;
+    if (near({ x, z }, 45) || G.noCampoDeVisao(x, z) || carroPerto(x, z)) continue; /* fora da vista e longe de outro carro */
     const yaw = L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
     const c = spawnCar(pick(['popular', 'popular', 'popular', 'taxi', 'picape', 'esportivo', 'moto', 'suv', 'van', 'cupe', 'fastback', ...(Math.random() < 0.12 ? ['ambulancia'] : [])]), x, z, yaw, { driver: 'npc', lane: L }); c.speed = 10;
   }
@@ -167,14 +176,21 @@ function populate() {
   // polícia conforme as estrelas
   const stars = Math.ceil(G.wanted - 0.001);
   const cops = G.actors.filter(a => a.kind === 'policia' && !a.dead).length;
-  if (cops < stars * 2 && G.t > (G._copT || 0)) { G._copT = G.t + 1.2; const q = freePointNear(p, 40, 70); spawnActor('policia', q.x, q.z); } // [battle] 1 por vez (antes até 10 no mesmo quadro = travada)
+  if (cops < stars * 2 && G.t > (G._copT || 0)) { G._copT = G.t + 1.2; const q = freePointNear(p, 40, 70); if (!G.noCampoDeVisao(q.x, q.z)) spawnActor('policia', q.x, q.z); } // [battle] 1 por vez (antes até 10 no mesmo quadro = travada) • fora da vista
   const pcars = G.cars.filter(c => c.chase && !c.wreck).length;
-  if (G.t > (G._pcarT || 0)) for (let i = pcars; i < Math.max(0, stars - 1) && i < pcars + 1; i++) { G._pcarT = G.t + 4; const q = randomRoadPoint(); if (Math.hypot(q.x - p.x, q.z - p.z) > 140) { const r = freePointNear(p, 70, 110); spawnCar('policia', r.x, r.z, rand(0, 6), { chase: true }); } else spawnCar('policia', q.x, q.z, rand(0, 6), { chase: true }); }
+  if (G.t > (G._pcarT || 0)) for (let i = pcars; i < Math.max(0, stars - 1) && i < pcars + 1; i++) {
+    G._pcarT = G.t + 4;
+    // viatura nasce numa faixa (já no sentido da rua), 70-120 m do jogador, fora da vista e longe de outro carro
+    const L = pick(W.lanes), along = clamp((L.axis === 'x' ? p.z : p.x) + (Math.random() < 0.5 ? -1 : 1) * rand(70, 120), -HALF + 10, HALF - 10);
+    const x = L.axis === 'x' ? L.c : along, z = L.axis === 'x' ? along : L.c;
+    if (G.noCampoDeVisao(x, z) || carroPerto(x, z)) { G._pcarT = G.t + 0.5; continue; }
+    const c = spawnCar('policia', x, z, L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2), { chase: true }); c.speed = 8;
+  }
   // à noite os monstros saem pelas ruas (no máximo 3 por perto)
   const HM = G.settings.monstrosHorario || (G.settings.monstrosNoite === false ? 'nunca' : 'noite');
   if (!G.interior && (HM === 'sempre' || (HM === 'noite' && G.night > 0.6) || (HM === 'dia' && G.night < 0.4) || (HM === 'tarde' && G.dayTime > 0.38 && G.dayTime < 0.55))) {
     const mons = G.actors.filter(a => a.K.monster && !a.dead && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 230).length;
-    if (mons < 3 && Math.random() < 0.25) { const k = pick(['fantasma', 'fantasma', 'esqueleto', 'zumbi3d', 'alien']); const q = freePointNear(p, 45, 70); spawnActor(k, q.x, q.z, { hpMul: 0.8 }); }
+    if (mons < 3 && Math.random() < 0.25) { const k = pick(['fantasma', 'fantasma', 'esqueleto', 'zumbi3d', 'alien']); const q = freePointNear(p, 45, 70); if (!G.noCampoDeVisao(q.x, q.z)) spawnActor(k, q.x, q.z, { hpMul: 0.8 }); }
   }
 }
 // carros estacionados no começo
@@ -207,7 +223,7 @@ G.onPlayerDeath = src => {
   G.stats.deaths++;
   document.getElementById('dead').classList.add('show');
   document.getElementById('deadBy').textContent = `derrubado por ${who}`;
-  feed(`💀 O streamer foi derrubado por <b>${who}</b>!`, 'sab');
+  feed(`💀 O streamer foi derrubado por <b>${escapeHtmlMain(who)}</b>!`, 'sab'); // rótulo pode ter nome de espectador
   setTimeout(() => {
     document.getElementById('dead').classList.remove('show');
     G.money = Math.floor(G.money * 0.9); G.wanted = 0;
@@ -217,6 +233,7 @@ G.onPlayerDeath = src => {
     announce('🏥 HOSPITAL', 'de volta ao jogo!', '#30d158');
   }, 4500);
 };
+function escapeHtmlMain(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const KIND_NAME = { gangue: 'a gangue', policia: 'a polícia', zumbi: 'um zumbi', onca: 'uma onça', jacare: 'um jacaré', dino: 'o dinossauro', fantasma: 'um fantasma', esqueleto: 'um esqueleto', zumbi3d: 'um zumbi', alien: 'um alien', mortovivo: 'o GIGANTE', chefao: 'o CHEFÃO', civil: 'um pedestre' };
 G.onBossDown = b => { announce('🏆 CHEFÃO DERROTADO!', '+R$ 3.000', '#ffd60a'); feed('🏆 O streamer derrotou o <b>CHEFÃO</b>!', 'legend'); for (let i = 0; i < 4; i++) G.dropPickup(b.pos.x + rand(-4, 4), b.pos.z + rand(-4, 4), pick(['arma', 'dinheiro', 'vida']), 'chefão'); };
 
@@ -228,7 +245,7 @@ G.onKey = code => {
   if (code === 'KeyM') return toggleMap();
   if (code === 'KeyE' && G.useDoor?.()) return;
   if (code === 'KeyF' || code === 'KeyE') G.player.tryCarToggle();
-  if (code === 'Tab') openWheel(); // [battle] também dentro do carro/moto (empinar agora é Ctrl)
+  if (code === 'Tab') openWheel(); // [battle] também dentro do carro/moto (empinar agora é Q)
   if (code === 'KeyB') G.markGunShop?.();
   if (code === 'KeyJ') G.marcarOficina?.();
   if (code === 'KeyR') G.player.reload();
@@ -239,12 +256,24 @@ G.onKey = code => {
   if (code === 'KeyK') { setVolume(G.muted ? 1 : 0); announce(G.muted ? '🔇 SOM DESLIGADO' : '🔊 SOM LIGADO', '', '#fff'); }
   if (code === 'KeyO' && G.started) openSettings();
   if (code === 'KeyP') pause(!G.paused);
-  if (code === 'KeyN') G.dayTime = (G.dayTime + 0.25) % 1;
-  if (code === 'KeyY') { G.raining = !G.raining; G.settings.clima = G.raining ? 'chuva' : 'sol'; announce(G.raining ? '🌧️ CHUVA LIGADA' : '☀️ CHUVA DESLIGADA', 'tecla Y liga e desliga', '#25f4ee'); }
+  if (code === 'KeyN') { // hora fixa nas configurações seria reposta na hora: passa para o ciclo antes de avançar
+    if (G.settings.hora !== 'ciclo') { G.settings.hora = 'ciclo'; import('./settings.js').then(m => m.saveSettings()); }
+    G.dayTime = (G.dayTime + 0.25) % 1;
+  }
+  if (code === 'KeyY') { // só muda a chuva do momento; não grava por cima da configuração de clima
+    if ((G.settings.clima ?? 'auto') !== 'auto') announce('🌦️ CLIMA FIXO', 'mude "Clima" para Automático nas configurações (O)', '#25f4ee');
+    else { G.raining = !G.raining; announce(G.raining ? '🌧️ CHUVA LIGADA' : '☀️ CHUVA DESLIGADA', 'tecla Y liga e desliga', '#25f4ee'); }
+  }
   if (code === 'KeyX') G.player.fireHook();
   if (code === 'KeyG') G.player.toggleRide();
   if (code === 'Enter') G.mp?.chatPrompt();
-  if (code === 'KeyQ') { const S = G.settings; S.qualidade = QUALITY[(QUALITY.indexOf(S.qualidade) + 1) % QUALITY.length]; localStorage.setItem('pm_settings', JSON.stringify(S)); applyQuality(); announce('🎨 Gráficos: ' + S.qualidade.toUpperCase(), 'tecla Q troca • O abre as configurações', '#25f4ee'); }
+  // Shift+Q troca a qualidade (Q sozinho agora é empinar/descer, ver melhorias/teclas.js)
+  if (code === 'KeyQ' && (G.keys.ShiftLeft || G.keys.ShiftRight)) {
+    const S = G.settings; S.qualidade = QUALITY[(QUALITY.indexOf(S.qualidade) + 1) % QUALITY.length];
+    import('./settings.js').then(m => m.saveSettings()); applyQuality();
+    const NOME_Q = { baixo: 'BAIXO', medio: 'MÉDIO', alto: 'ALTO', ultra: 'ULTRA' };
+    announce('🎨 Gráficos: ' + (NOME_Q[S.qualidade] || S.qualidade.toUpperCase()), 'Shift+Q troca • O abre as configurações', '#25f4ee');
+  }
 };
 function pause(on) {
   G.paused = on; document.getElementById('pause').classList.toggle('show', on && G.started);
@@ -323,6 +352,12 @@ function loopQuadro(now) {
     }
     // estrelas baixam se o jogador ficar na moita
     G.wantedTimer += dt;
+    // não baixa enquanto um policial hostil está a 60 m ou uma viatura a 80 m (checa 2x por segundo)
+    if (G.wanted > 0 && (G._wChkT = (G._wChkT || 0) - dt) <= 0) {
+      G._wChkT = 0.5;
+      const cerco = G.actors.some(a => a.kind === 'policia' && !a.dead && Math.hypot(a.pos.x - pp.x, a.pos.z - pp.z) < 60) || G.cars.some(c => c.chase && !c.wreck && Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z) < 80);
+      if (cerco) G.wantedTimer = 0;
+    }
     if (G.wanted > 0 && G.wantedTimer > 25) { G.wanted = Math.max(0, Math.ceil(G.wanted) - 1); G.wantedTimer = 0; if (G.wanted === 0) feed('✅ A polícia desistiu de você', 'help'); }
     if ((popT -= dt) <= 0) { popT = 0.25; populate(); }
     G.nearCar = !G.player.inCar && !G.interior && nearestCar(G.player.pos, 2.8);

@@ -320,6 +320,9 @@ function build(id) {
     if (G.fpReal.pronto(id)) { const r = G.fpReal.montar(id); if (r) { VM.root.add(r.g); VM.rig = r; VM.id = id; VM.muzzle = r.muzzle; VM.draw = 0; return; } }
     else G.fpReal.pedir(id);
   }
+  // [desempenho] arma feita à mão já montada antes: reaproveita (antes recriava malhas/medidas a cada troca de arma)
+  const ck = id + '|' + (hasRealGun(id) ? 1 : 0), salvo = rigsFeitos.get(ck);
+  if (salvo) { VM.root.add(salvo.rig.g); VM.rig = salvo.rig; VM.id = id; VM.muzzle = salvo.mz; VM.draw = 1; return; }
   const make = GUNS[id] || GUNS.pistola, rig = make();
   let mz = null;
   // arma real (Sketchfab): esconde a arma feita à mão e põe o modelo real no mesmo lugar (as mãos continuam)
@@ -360,7 +363,9 @@ function build(id) {
   if (!mz) { mz = new THREE.Object3D(); mz.position.set(...rig.muzzle); rig.g.add(mz); } VM.muzzle = mz;
   if (rig.P.mag) rig.P.mag.userData.base = rig.P.mag.position.clone();
   VM.root.add(rig.g); VM.rig = rig; VM.id = id; VM.draw = 1;
+  rigsFeitos.set(ck, { rig, mz });
 }
+const rigsFeitos = new Map(); // id|arma real -> { rig, mz } (nada é descartado: materiais e geometrias são compartilhados)
 
 const _f = new V(), _hip = new V(), _ads = new V();
 export function updateViewmodel(dt, P, moving, running) {

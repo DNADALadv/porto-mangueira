@@ -221,6 +221,21 @@ function addSkid(x, z, yaw) {
 
 const BLOB = {};
 const USE_KENNEY = false;
+// [desempenho] "tem alguém na frente?" sem criar listas a cada subpasso (antes: filter/map/concat por carro, várias vezes por quadro).
+// Laço simples com distância ao quadrado; o resultado vale por 0,15 s (guardado em car._blocked)
+const _ahead = new THREE.Vector3(), R_BLOQ2 = 4.5 * 4.5;
+function bloqueadoNaFrente(car, ax, az, jog) {
+  const t = G.t || 0;
+  if (car._tBlk !== undefined && t >= car._tBlk && t - car._tBlk < 0.15) return car._blocked;
+  car._tBlk = t;
+  let b = !!jog && (jog.x - ax) ** 2 + (jog.z - az) ** 2 < R_BLOQ2;
+  if (!b) for (const c of G.cars) {
+    if (c === car || c.falling || c.air) continue;
+    const dx = c.pos.x - ax, dz = c.pos.z - az;
+    if (dx * dx + dz * dz < R_BLOQ2) { b = true; break; }
+  }
+  return (car._blocked = b);
+}
 export class Car {
   constructor(type, x, z, yaw = 0, opts = {}) {
     const T = CAR_TYPES[type];
@@ -303,11 +318,18 @@ export class Car {
       steer = (k.KeyA || k.ArrowLeft ? 1 : 0) - (k.KeyD || k.ArrowRight ? 1 : 0);
       brake = !!k.Space;
       this.ctrlHeld = !!(k.ControlLeft || k.ControlRight); // [battle] Ctrl = empinar a moto (grau); Tab abre a roda de armas
+    } else if (this.chase && G.wanted <= 0) {
+      // estrelas zeraram: a viatura desiste e volta a ser trânsito comum na faixa mais próxima
+      this.chase = false; this.revT = this.stuckT = 0; this.lane = faixaPerto(this.pos, this.yaw); this.driver = this.lane ? 'npc' : null;
     } else if (this.chase && !G.player.dead) {
       // polícia persegue o jogador
       const tgt = G.player.inCar ? G.player.inCar.pos : G.player.pos;
       const want = Math.atan2(tgt.x - this.pos.x, tgt.z - this.pos.z), d = Math.hypot(tgt.x - this.pos.x, tgt.z - this.pos.z);
       steer = clamp(angleDiff(this.yaw, want) * 2, -1, 1); throttle = d > 14 ? 1 : -0.3;
+      // presa (parede/carro): mais de 1 s abaixo de 2 m/s querendo andar → dá ré 1 s virando para o outro lado
+      if (this.revT > 0) { this.revT -= dt; throttle = -1; steer = -steer; }
+      else if (d > 14 && Math.abs(this.speed) < 2) { if ((this.stuckT = (this.stuckT || 0) + dt) > 1) { this.revT = 1; this.stuckT = 0; } }
+      else this.stuckT = 0;
       if (d < 16 && !this.deployed && Math.abs(this.speed) < 6) { this.deployed = true; for (let i = 0; i < 2; i++) spawnActor('policia', this.pos.x + rand(-3, 3), this.pos.z + rand(-3, 3)); }
       if (Math.random() < dt * 0.4) sfx.siren(this.pos);
     } else if (this.route && this.driver === 'npc') {
@@ -323,8 +345,8 @@ export class Car {
         if (G.player.ride === this && !this.annStop) { this.annStop = true; G.announce?.('🚌 PONTO DE ÔNIBUS', 'G desce aqui', '#ffb300'); }
         if (this.dwell <= 0) { this.dwell = null; this.annStop = false; this.wp = (this.wp + 1) % R.pts.length; }
       } else if (!wp.stop && d < 6) this.wp = (this.wp + 1) % R.pts.length;
-      const f0 = this.forward, ahead = this.pos.clone().addScaledVector(f0, this.T.l / 2 + 4);
-      if ((G.player.inCar ? [G.player.inCar.pos] : G.player.ride ? [] : [G.player.pos]).concat(G.cars.filter(c => c !== this && !c.falling && !c.air).map(c => c.pos)).some(p => Math.hypot(p.x - ahead.x, p.z - ahead.z) < 4.5)) { throttle = 0; brake = true; }
+      const kf = this.T.l / 2 + 4;
+      if (bloqueadoNaFrente(this, this.pos.x + Math.sin(this.yaw) * kf, this.pos.z + Math.cos(this.yaw) * kf, G.player.inCar ? G.player.inCar.pos : G.player.ride ? null : G.player.pos)) { throttle = 0; brake = true; }
     } else if (this.lane && this.driver === 'npc') {
       const L = this.lane, want = L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
       const off = L.axis === 'x' ? this.pos.x - L.c : this.pos.z - L.c;
@@ -332,13 +354,18 @@ export class Car {
       steer = clamp(angleDiff(this.yaw, want + corr) * 2, -1, 1);
       throttle = this.speed < 13 ? 0.6 : 0;
       // freia se tiver alguém na frente
-      const f = this.forward, ahead = this.pos.clone().addScaledVector(f, 7);
-      const blocked = (G.player.inCar ? [G.player.inCar.pos] : [G.player.pos]).concat(G.cars.filter(c => c !== this && !c.falling && !c.air).map(c => c.pos)).some(p => Math.hypot(p.x - ahead.x, p.z - ahead.z) < 4.5);
+      const ahead = _ahead.set(this.pos.x + Math.sin(this.yaw) * 7, 0, this.pos.z + Math.cos(this.yaw) * 7);
+      const blocked = bloqueadoNaFrente(this, ahead.x, ahead.z, G.player.inCar ? G.player.inCar.pos : G.player.pos);
       // também freia para bicho/monstro na pista (antes passava por cima e engavetava os carros de trás)
-      const beast = !blocked && G.actors.some(a => !a.dead && (a.K.monster || !a.model.biped) && Math.abs(a.pos.x - ahead.x) < 5 && Math.abs(a.pos.z - ahead.z) < 5);
+      // [trânsito] freia também para pedestre na frente (raio menor que o dos bichos)
+      const beast = !blocked && G.actors.some(a => { if (a.dead) return false; const r = (a.K.monster || !a.model.biped) ? 5 : 2.6; return Math.abs(a.pos.x - ahead.x) < r && Math.abs(a.pos.z - ahead.z) < r; });
       if (blocked || beast) { throttle = 0; brake = true; }
-      // dá a volta na cidade
-      if (Math.abs(this.pos.x) > HALF - 2 || Math.abs(this.pos.z) > HALF - 2) {
+      if (blocked || beast || Math.abs(this.speed) < 1) this.blockT = (this.blockT || 0) + dt; else this.blockT = 0; /* parado também conta (preso na borda/parede) */
+      // travado há 4 s (engavetamento): reaparece numa faixa longe, fora da vista do jogador
+      if (this.blockT > 4 && !G.noCampoDeVisao?.(this.pos.x, this.pos.z)) { this.blockT = 0; relocarTransito(this); }
+      // dá a volta na cidade (só se o jogador estiver longe: não some/aparece na frente dele)
+      const Pw = G.player.inCar ? G.player.inCar.pos : G.player.pos;
+      if ((Math.abs(this.pos.x) > HALF - 2 || Math.abs(this.pos.z) > HALF - 2) && Math.hypot(Pw.x - this.pos.x, Pw.z - this.pos.z) > 150) {
         if (L.axis === 'x') this.pos.z = -Math.sign(this.pos.z) * (HALF - 6); else this.pos.x = -Math.sign(this.pos.x) * (HALF - 6);
       }
     }
@@ -471,7 +498,9 @@ export class Car {
   }
   remove() {
     G.scene.remove(this.model);
-    if (this.shadowMark) { G.scene.remove(this.shadowMark); this.shadowMark.geometry?.dispose(); }
+    if (this.shadowMark) { G.scene.remove(this.shadowMark); this.shadowMark.geometry?.dispose(); this.shadowMark.material?.dispose(); }
+    // [desempenho] letreiro do ônibus: textura de canvas, plano e material são só deste ônibus (cada um criava os seus)
+    if (this.T?.bus) this.model.traverse(o => { const m = o.material; if (o.isMesh && !Array.isArray(m) && m?.map?.isCanvasTexture && m !== BLOB.mat && o.geometry?.type === 'PlaneGeometry') { m.map.dispose(); m.dispose(); o.geometry.dispose(); } });
     // [battle] libera a memória de vídeo do que é só deste carro (antes cada carro que sumia deixava as malhas na placa: o jogo pesava cada vez mais)
     this.model.traverse(o => { if (o.isMesh && (o.userData.dmgOwn || (o.name === 'junto' && !o.userData.shared))) o.geometry.dispose(); });
     const rm = this.model.userData.riderModel; if (rm?.mixer) { rm.mixer.stopAllAction(); rm.mixer.uncacheRoot(rm.root); }
@@ -523,6 +552,26 @@ export function spawnBusLines() {
     bus.route = R; bus.wp = (k + 1) % R.pts.length;
   }
   return lines;
+}
+// [trânsito] rumo de uma faixa, faixa mais próxima no sentido do carro, e reposição de carro travado
+export const laneYaw = L => L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+function faixaPerto(p, yaw) {
+  let best = null, bd = Infinity;
+  for (const L of G.world?.lanes || []) {
+    const al = Math.cos(angleDiff(yaw, laneYaw(L))); if (al < 0.3) continue; /* só faixas no mesmo sentido */
+    const dd = Math.abs((L.axis === 'x' ? p.x : p.z) - L.c); if (dd < bd) { bd = dd; best = L; }
+  }
+  return best;
+}
+function relocarTransito(c) {
+  const P = G.player.inCar ? G.player.inCar.pos : G.player.pos, lanes = G.world?.lanes || [];
+  for (let k = 0; k < 8 && lanes.length; k++) {
+    const L = pick(lanes), along = clamp((L.axis === 'x' ? P.z : P.x) + (Math.random() < 0.5 ? -1 : 1) * rand(110, 170), -HALF + 10, HALF - 10);
+    const x = L.axis === 'x' ? L.c : along, z = L.axis === 'x' ? along : L.c;
+    if (Math.hypot(x - P.x, z - P.z) < 90 || G.noCampoDeVisao?.(x, z) || G.cars.some(o => o !== c && Math.hypot(o.pos.x - x, o.pos.z - z) < 10)) continue;
+    c.pos.set(x, 0, z); c.yaw = c.travel = laneYaw(L); c.lane = L; c.speed = 0; c.steer = 0; return true;
+  }
+  return false;
 }
 export function spawnCar(type, x, z, yaw, opts = {}) { const c = new Car(type, x, z, yaw, opts); G.cars.push(c); return c; }
 export function nearestCar(p, maxD) {
