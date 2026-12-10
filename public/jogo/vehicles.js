@@ -468,7 +468,13 @@ export class Car {
     if (m.userData.siren) { const on = Math.floor(G.t * 6) % 2; m.userData.siren[0].color.setHex(on ? 0xff0000 : 0x330000); m.userData.siren[1].color.setHex(on ? 0x000a33 : 0x0044ff); }
     if (m.userData.turret && this.driver === 'player') m.userData.turret.rotation.y = angleDiff(this.yaw, G.camYaw + Math.PI);
   }
-  remove() { G.scene.remove(this.model); if (this.shadowMark) G.scene.remove(this.shadowMark); }
+  remove() {
+    G.scene.remove(this.model);
+    if (this.shadowMark) { G.scene.remove(this.shadowMark); this.shadowMark.geometry?.dispose(); }
+    // [battle] libera a memória de vídeo do que é só deste carro (antes cada carro que sumia deixava as malhas na placa: o jogo pesava cada vez mais)
+    this.model.traverse(o => { if (o.isMesh && (o.userData.dmgOwn || (o.name === 'junto' && !o.userData.shared))) o.geometry.dispose(); });
+    const rm = this.model.userData.riderModel; if (rm?.mixer) { rm.mixer.stopAllAction(); rm.mixer.uncacheRoot(rm.root); }
+  }
 }
 
 // ---------- linhas de ônibus: percurso fixo pelas ruas, com pontos (abrigo na calçada) ----------

@@ -27,7 +27,7 @@ function tick(now) {
   const raw = Math.min(0.05, (now - last) / 1000); last = now;
   if (G.scene && G.started && !G.paused && !G.mapOpen) {
     const dt = raw * (G.slowmo || 1);
-    for (const fn of frameHooks) { try { fn(dt, raw); } catch (e) { console.error('[melhorias]', e); } }
+    for (const fn of frameHooks) { if (fn._off) continue; try { fn(dt, raw); fn._err = 0; } catch (e) { if ((fn._err = (fn._err || 0) + 1) <= 3) console.error('[melhorias]', e); if (fn._err > 300) fn._off = true; } }
   }
   requestAnimationFrame(tick);
 }

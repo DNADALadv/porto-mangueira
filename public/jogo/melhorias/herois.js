@@ -279,8 +279,8 @@ Player.prototype.tryCarToggle = function () {
 // dica na tela
 const _near = () => G.nearDoor;
 onFrame(() => {
-  if (G.nearDoor && !G.nearDoor._herois) {
-    const prev = G.nearDoor; const fn = () => { const P = G.player; if (P && !P.inCar && !P.animal && !G.interior && !P.flying) { if (dragaoPerto(P.pos)) return { help: '🐉 Aperte <kbd>F</kbd> para <b>montar no dragão</b>', act: null }; const a = animalPerto(P.pos); if (a) return { help: `Aperte <kbd>F</kbd> para ${a.domado ? 'montar no' : '<b>domar</b> o'} <b>${a.kind}</b>`, act: null }; } return prev(); }; fn._herois = true; G.nearDoor = fn;
+  if (G.nearDoor && !G._heroisEmbrulhou) { // [battle] embrulha UMA vez só (antes crescia a cada quadro)
+    G._heroisEmbrulhou = true; const prev = G.nearDoor; const fn = () => { const P = G.player; if (P && !P.inCar && !P.animal && !G.interior && !P.flying) { if (dragaoPerto(P.pos)) return { help: '🐉 Aperte <kbd>F</kbd> para <b>montar no dragão</b>', act: null }; const a = animalPerto(P.pos); if (a) return { help: `Aperte <kbd>F</kbd> para ${a.domado ? 'montar no' : '<b>domar</b> o'} <b>${a.kind}</b>`, act: null }; } return prev(); }; fn._herois = true; G.nearDoor = fn;
   }
   void _near;
 });

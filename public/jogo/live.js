@@ -75,7 +75,7 @@ const SAB = [
   },
   ev => { // CHEFÃO + chuva de meteoros
     enqueue(() => { const q = freePointNear(here(), 45, 60); const b = spawnActor('chefao', q.x, q.z, { label: `👹 CHEFÃO de ${short(ev.user.name, 12)}`, labelColor: '#ff2d55' }); G.boss = b; });
-    for (let i = 0; i < 14; i++) setTimeout(() => meteor(ev), 1500 + i * 900);
+    for (let i = 0; i < 8; i++) setTimeout(() => { if (G.cars.filter(c => c.falling).length < 4) meteor(ev); }, 1500 + i * 1100); // [battle] no máximo 4 caindo ao mesmo tempo
     big('☠️ CHEFÃO + METEOROS!', `${ev.user.name} invocou o CHEFÃO da cidade`, '#ff2d55');
     feed(`☠️ <b>${esc(ev.user.name)}</b> invocou o CHEFÃO e uma chuva de meteoros!`, 'legend');
   },

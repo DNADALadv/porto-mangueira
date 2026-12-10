@@ -199,7 +199,7 @@ function buy() {
   if (G.money < it.price) { announce('💸 DINHEIRO INSUFICIENTE', `precisa de ${money(it.price)}`, '#ff453a'); return; }
   if (it.price) addMoney(-it.price);
   it.act(); applyTune(c);
-  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(660, a.currentTime); o.frequency.setValueAtTime(990, a.currentTime + 0.08); g.gain.setValueAtTime(0.12 * (G.muted ? 0 : 1), a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.3); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.32); } catch {}
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(660, a.currentTime); o.frequency.setValueAtTime(990, a.currentTime + 0.08); g.gain.setValueAtTime(0.12 * (G.muted ? 0 : 1), a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.3); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.32); o.onended = () => a.close(); } catch {} /* [battle] fecha o áudio depois do clique */
   render();
 }
 function move(n) { if (!items.length) return; let k = sel; do { k = (k + n + items.length) % items.length; } while (items[k].cat); sel = k; render(); }
@@ -238,8 +238,8 @@ let placed = false;
 onFrame(() => {
   if (!placed && G.world && G.scene && G.cars) { placed = true; try { place(); } catch (e) { console.warn('[oficina]', e); } }
   if (G.shopKey !== shopKey) { G._shopKeyPrev = G.shopKey; G.shopKey = shopKey; }
-  if (G.nearDoor && !G.nearDoor._ofi) {
-    const prev = G.nearDoor; const fn = () => nearShop() || prev(); fn._ofi = true; G.nearDoor = fn;
+  if (G.nearDoor && !G._ofiEmbrulhou) { // [battle] embrulha UMA vez só (antes crescia a cada quadro = jogo ficava cada vez mais lento)
+    G._ofiEmbrulhou = true; const prev = G.nearDoor; G.nearDoor = () => nearShop() || prev();
   }
   if (open) { const c = open.car; c.speed = 0; if (!G.player.inCar) closeMenu(); }
   for (const s of SHOPS) s.neon.intensity = 14 + Math.sin((G.t || 0) * 3) * 2 + (Math.random() < 0.01 ? -10 : 0); // neon piscando de leve

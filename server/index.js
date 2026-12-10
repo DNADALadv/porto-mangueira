@@ -28,7 +28,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 let mp;
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x'); let p = decodeURIComponent(url.pathname);
+  let url, p; try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); } // [battle] endereço malformado não derruba o servidor
   if (p === '/' || p === '/jogo') { res.writeHead(302, { Location: '/jogo/' + url.search }); return res.end(); }
   if (p === '/api/mp/seed') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); return res.end(JSON.stringify({ seed: SEED })); }
   if (p === '/api/mp/status') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ players: mp.count(), salas: mp.rooms(), standalone: true })); }
@@ -40,8 +40,11 @@ const server = http.createServer((req, res) => {
     if (!file.startsWith(dir + path.sep)) break; // não deixa sair da pasta
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) { res.writeHead(404); return res.end('não encontrado'); }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': /\.(glb|jpg|png|webp|mp3|wav)$/i.test(file) ? 'public, max-age=86400' : 'no-cache' });
-      fs.createReadStream(file).pipe(res);
+      const tag = `W/"${st.size}-${Math.round(st.mtimeMs)}"`; // [battle] cache: o navegador só baixa de novo se o arquivo mudou
+      const cache = /\.(glb|gltf|bin|jpe?g|png|webp|mp3|wav|ogg)$/i.test(file) ? 'public, max-age=86400' : 'no-cache';
+      if (req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': cache }); return res.end(); }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': cache, ETag: tag });
+      fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
     });
     return;
   }

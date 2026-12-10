@@ -205,7 +205,7 @@ function populate() {
   const P = G.player, p = P.inCar ? P.inCar.pos : P.pos; if (!p || G.interior) return;
   alive(); const count = k => { let n = 0; for (const a of mine) if (a.kind === k && !a.dead) n++; return n; }; // conta ao vivo (lista antiga = laço infinito)
   const dv = Math.hypot(p.x - VILA.x, p.z - VILA.z);
-  if (qaReady && dv < 200) {
+  if (qaReady && dv < 140) { // [battle] antes 200: nasciam a até 285 m e o main.js apagava a 230 m (nasce/some sem parar)
     const [p1, p2, p3] = G.vilaPastos || [];
     if (p1) if (count('vaca') < 4) add('vaca', p1.x + rand(-6, 6), p1.z + rand(-6, 6), p1);
     if (p2) if (count('cavalo') < 3) add('cavalo', p2.x + rand(-6, 6), p2.z + rand(-6, 6), p2);
@@ -213,7 +213,7 @@ function populate() {
     if (count('cachorro') < 2) add('cachorro', VILA.x + rand(-15, 15), VILA.z + rand(-15, 15), { x: VILA.x, z: VILA.z, r: 30 });
     if (count('gato') < 2) add('gato', VILA.x + rand(-20, 20), VILA.z + rand(-20, 20), { x: VILA.x, z: VILA.z, r: 34 });
   }
-  if (dv < 200) if ([...mine].filter(a => a.kind === 'civil' && !a.dead).length < 8) add('civil', VILA.x + rand(-18, 18), VILA.z + rand(-18, 18), { x: VILA.x, z: VILA.z, r: 26 });
+  if (dv < 140) if ([...mine].filter(a => a.kind === 'civil' && !a.dead).length < 8) add('civil', VILA.x + rand(-18, 18), VILA.z + rand(-18, 18), { x: VILA.x, z: VILA.z, r: 26 });
   // mato (fora da cidade): raposas sempre, lobos em bando à noite
   const city = Math.abs(p.x) < HALF + 30 && p.z > -HALF - 30 && p.z < HALF + 20;
   if (qaReady && !city && dv > 120) {
@@ -242,7 +242,7 @@ onFrame(dt => {
   const n = G.night || 0;
   if (G.vilaGlass) G.vilaGlass.emissiveIntensity = n * 0.9;
   if (G.vilaBulb) G.vilaBulb.color.setRGB(0.2 + n * 2.4, 0.18 + n * 1.8, 0.12 + n * 0.9);
-  if (G.vilaLights) { const pp = G.player?.pos, near = pp && Math.hypot(pp.x - VILA.x, pp.z - VILA.z) < 250; for (const l of G.vilaLights) { const on = near && n > 0.35; if (l.visible !== on) l.visible = on; l.intensity = n * 60; } }
+  if (G.vilaLights) { const pp = G.player?.pos, near = pp && Math.hypot(pp.x - VILA.x, pp.z - VILA.z) < 250; for (const l of G.vilaLights) { const on = near && n > 0.35; l.intensity = on ? n * 60 : 0; } /* [battle] só a força muda (trocar o nº de luzes recompilava tudo) */ }
 });
 // tecla K? não — marcar a vila no radar pelo mapa (M) já funciona clicando; deixa um atalho para testes
 G.irParaVila = () => { const P = G.player; P.pos.set(VILA.x + 28, VILA.h, VILA.z + 50); };

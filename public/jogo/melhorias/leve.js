@@ -23,7 +23,7 @@ function coletar() {
 }
 onFrame(dt => {
   if (!G.world || !G.camera) return;
-  if (!lista) { coletar(); if (!lista.length) { lista = null; return; } }
+  if (!lista) { if ((t -= dt) > 0) return; coletar(); if (!lista.length) { lista = null; t = 3; return; } } // [battle] antes varria a cena inteira todo quadro quando não achava nada
   if ((t -= dt) > 0) return; t = 0.4;
   const q = G.settings?.qualidade || 'medio', lim = LONGE[q] || 320, cam = G.camera.position;
   const sombraOk = q === 'alto' || q === 'ultra';
@@ -61,6 +61,7 @@ onFrame(dt => {
   if (!estaticos) { if ((tColeta -= dt) > 0) return; coletarEstaticos(); } // espera a vila e os modelos novos montarem
   if ((t2 -= dt) > 0) return; t2 = 0.3;
   const q = G.settings?.qualidade || 'medio', lim = LONGE_PREDIOS[q] ?? 400, cam = G.camera.position;
+  if ((G._limpaEst = (G._limpaEst || 0) + 1) % 60 === 0) estaticos = estaticos.filter(it => it.o.parent); // [battle] solta o que já saiu da cena
   for (const it of estaticos) {
     const fora = Math.hypot(it.c.x - cam.x, it.c.z - cam.z) - it.r > lim;
     if (fora !== it.fora) { it.fora = fora; if (fora) it.o.layers.disable(0); else it.o.layers.enable(0); }

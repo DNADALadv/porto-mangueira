@@ -127,6 +127,10 @@ function populate() {
     const keep = c.heli || c.boat || c.route || c === G.player.inCar || c === G.lastCar || c.falling || (c.label && near(c.pos, 400)) || near(c.pos, c.wreck ? 150 : 260);
     if (!keep || (c.wreck && c.wreckT > 60)) { c.remove(); return false; } return true;
   });
+  { // [battle] carros soltos (da live, abandonados, destroços) no máximo 20 — antes acumulavam sem limite durante a live
+    const livres = G.cars.filter(c => !c.driver && !c.parkSpot && !c.heli && !c.boat && !c.route && !c.falling && c !== G.player.inCar && c !== G.lastCar);
+    if (livres.length > 20) { const d2 = c => (c.pos.x - p.x) ** 2 + (c.pos.z - p.z) ** 2; const fora = new Set(livres.sort((a, b) => d2(b) - d2(a)).slice(0, livres.length - 20)); for (const c of fora) c.remove(); G.cars = G.cars.filter(c => !fora.has(c)); }
+  }
   const shadowD = preset().sombraPessoas;
   for (const a of G.actors) { const on = Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < shadowD; if (a._sh !== on) { a._sh = on; a.model.root.traverse(o => { if (o.isMesh) o.castShadow = on; }); } }
   const civ = G.actors.filter(a => a.kind === 'civil' && !a.dead).length;
@@ -156,13 +160,13 @@ function populate() {
   // polícia conforme as estrelas
   const stars = Math.ceil(G.wanted - 0.001);
   const cops = G.actors.filter(a => a.kind === 'policia' && !a.dead).length;
-  for (let i = cops; i < stars * 2; i++) { const q = freePointNear(p, 40, 70); spawnActor('policia', q.x, q.z); }
+  if (cops < stars * 2 && G.t > (G._copT || 0)) { G._copT = G.t + 1.2; const q = freePointNear(p, 40, 70); spawnActor('policia', q.x, q.z); } // [battle] 1 por vez (antes até 10 no mesmo quadro = travada)
   const pcars = G.cars.filter(c => c.chase && !c.wreck).length;
-  for (let i = pcars; i < Math.max(0, stars - 1); i++) { const q = randomRoadPoint(); if (Math.hypot(q.x - p.x, q.z - p.z) > 140) { const r = freePointNear(p, 70, 110); spawnCar('policia', r.x, r.z, rand(0, 6), { chase: true }); } else spawnCar('policia', q.x, q.z, rand(0, 6), { chase: true }); }
+  if (G.t > (G._pcarT || 0)) for (let i = pcars; i < Math.max(0, stars - 1) && i < pcars + 1; i++) { G._pcarT = G.t + 4; const q = randomRoadPoint(); if (Math.hypot(q.x - p.x, q.z - p.z) > 140) { const r = freePointNear(p, 70, 110); spawnCar('policia', r.x, r.z, rand(0, 6), { chase: true }); } else spawnCar('policia', q.x, q.z, rand(0, 6), { chase: true }); }
   // à noite os monstros saem pelas ruas (no máximo 3 por perto)
   const HM = G.settings.monstrosHorario || (G.settings.monstrosNoite === false ? 'nunca' : 'noite');
   if (!G.interior && (HM === 'sempre' || (HM === 'noite' && G.night > 0.6) || (HM === 'dia' && G.night < 0.4) || (HM === 'tarde' && G.dayTime > 0.38 && G.dayTime < 0.55))) {
-    const mons = G.actors.filter(a => a.K.monster && !a.dead && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 150).length;
+    const mons = G.actors.filter(a => a.K.monster && !a.dead && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 230).length;
     if (mons < 3 && Math.random() < 0.25) { const k = pick(['fantasma', 'fantasma', 'esqueleto', 'zumbi3d', 'alien']); const q = freePointNear(p, 45, 70); spawnActor(k, q.x, q.z, { hpMul: 0.8 }); }
   }
 }
@@ -271,16 +275,18 @@ let last = performance.now(), popT = 0, wantedT = 0, frame = 0, fpsT = 0, fpsN =
 // [melhorias] simulação em passos de no máximo 1/50 s: carro, pulo e tiro se comportam igual com 30 ou 144 FPS
 function stepWorld(h) {
   G.t += h; G.dt = h;
+  for (const c of G.cars) c.update(h); // [battle] carros primeiro: o jogador/câmera leem a posição já atualizada (antes o carro tremia)
   G.player.update(h);
-  for (const a of G.actors) a.update(h);
-  for (const c of G.cars) c.update(h);
   updateProjectiles(h);
 }
 // [estabilidade] se qualquer parte do jogo der erro num quadro, o jogo segue rodando (antes um erro congelava tudo)
-let errosLoop = 0;
+let errosLoop = 0, errosT = 0;
 function loop(now) {
   try { loopQuadro(now); }
-  catch (e) { if (errosLoop++ < 5) console.error('[jogo] erro no quadro (o jogo continua):', e); last = now; }
+  catch (e) {
+    if (now - errosT > 3000) { errosT = now; errosLoop = 0; } if (errosLoop++ < 2) console.error('[jogo] erro no quadro (o jogo continua):', e); last = now;
+    try { render(); } catch {} // [battle] mesmo com erro, desenha o quadro (antes a tela congelava)
+  }
   requestAnimationFrame(loop);
 }
 function loopQuadro(now) {
@@ -294,6 +300,7 @@ function loopQuadro(now) {
     const steps = Math.min(4, Math.max(1, Math.ceil(dt * 50 - 1e-6))), h = dt / steps;
     for (let s = 0; s < steps; s++) stepWorld(h);
     G.dt = dt;
+    for (const a of G.actors) a.update(dt); // [battle] pessoas/bichos 1x por quadro (antes até 4x: com FPS baixo ficava ainda mais pesado)
     updateSky(dt);
     updateOnline(dt);
     updateEffects(dt);
@@ -336,7 +343,7 @@ function updateRain(dt) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     rain = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xaaccff, size: 0.12, transparent: true, opacity: 0.7 })); G.scene.add(rain);
   }
-  if (!G.raining && rain) { G.scene.remove(rain); rain = null; }
+  if (!G.raining && rain) { G.scene.remove(rain); rain.geometry.dispose(); rain.material.dispose(); rain = null; } // [battle] libera ao parar
   if (rain) {
     const p = G.camera.position, a = rain.geometry.attributes.position;
     for (let i = 0; i < a.count; i++) { let y = a.getY(i) - 45 * dt; if (y < 0) y += 40; a.setY(i, y); }

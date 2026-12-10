@@ -183,6 +183,7 @@ function agendar(g) {
 }
 function tocarGerado(est) {
   audio();
+  if (gen) { clearInterval(gen.timer); try { gen.bus.disconnect(); } catch {} gen = null; } // [battle] não deixa gerador antigo órfão
   const st = { ...ESTILO[est.estilo], estilo: est.estilo };
   const bus = ac.createGain(); bus.gain.value = 0.55; bus.connect(master);
   const grave = ac.createBiquadFilter(); grave.type = 'lowpass'; grave.frequency.value = 420; grave.connect(bus);

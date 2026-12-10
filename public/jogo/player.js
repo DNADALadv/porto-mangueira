@@ -71,7 +71,7 @@ export class Player {
   exitCar(force) {
     const c = this.inCar; if (!c) return;
     const jump = !force && !c.heli && Math.abs(c.speed) > 8; // pular do carro andando: dói mais quanto mais rápido
-    if (!force && c.heli && c.pos.y - groundAt(c.pos.x, c.pos.z, c.pos.y) > 2.5) { G.announce?.('🚁 POUSE PRIMEIRO', 'desça com Shift até encostar no chão ou num telhado', '#ffd60a'); return; }
+    if (!force && c.heli && c.pos.y - Math.max(groundAt(c.pos.x, c.pos.z, c.pos.y), WATER_Y) > 2.5) { G.announce?.('🚁 POUSE PRIMEIRO', 'desça com Shift até encostar no chão ou num telhado', '#ffd60a'); return; }
     c.driver = null; this.inCar = null; this.model.root.visible = !G.fp; G.lastCar = c; this.model.root.rotation.set(0, this.yaw, 0);
     const side = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
     this.pos.copy(c.pos).addScaledVector(side, c.T.w / 2 + 1.2); collideCircle(this.pos, this.radius, this.pos.y + 0.05);

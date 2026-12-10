@@ -123,7 +123,8 @@ export function updateHud(dt) {
   $('topright').classList.toggle('dim', !always && weaponShowT <= 0 && moneyShowT <= 0 && stars === 0);
   if (P.inCar) {
     const c = P.inCar;
-    $('weapon').innerHTML = `<div class="wico"><span class="emo">${c.T.tank ? '💣' : '🚗'}</span></div><div class="wtxt"><div class="wa">${Math.round(Math.abs(c.speed) * 3.6)} <small>km/h</small></div><div class="wn">${c.T.tank ? 'TANQUE • clique = canhão' : 'lataria ' + Math.max(0, Math.round(c.hp / c.maxHp * 100)) + '%'}</div></div>`;
+    const kC = Math.round(Math.abs(c.speed) * 3.6) + '|' + (c.T.tank ? 1 : 0) + '|' + Math.round(c.hp / c.maxHp * 100); /* [battle] só reescreve quando muda */
+    if ($('weapon').dataset.k !== kC) { $('weapon').dataset.k = kC; $('weapon').innerHTML = `<div class="wico"><span class="emo">${c.T.tank ? '💣' : '🚗'}</span></div><div class="wtxt"><div class="wa">${Math.round(Math.abs(c.speed) * 3.6)} <small>km/h</small></div><div class="wn">${c.T.tank ? 'TANQUE • clique = canhão' : 'lataria ' + Math.max(0, Math.round(c.hp / c.maxHp * 100)) + '%'}</div></div>`; }
   } else {
     const W = WEAPONS[P.weapon], mag = P.mag?.[P.weapon], res = P.weapons[P.weapon];
     const ammo = W.melee ? '' : P.reloading > 0 ? '<span class="rl">RECARREGANDO</span>' : `${mag ?? 0}<small> / ${res ?? 0}</small>`;

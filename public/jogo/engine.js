@@ -90,6 +90,7 @@ export function initEngine(container) {
   const su = sky.material.uniforms;
   su.turbidity.value = 1.6; su.rayleigh.value = 1.9; su.mieCoefficient.value = 0.0008; su.mieDirectionalG.value = 0.72; // menos clarão branco olhando para o sol
   if (su.cloudCoverage) { su.cloudCoverage.value = 0.52; su.cloudDensity.value = 0.7; su.cloudScale.value = 0.00022; su.cloudElevation.value = 0.55; } // [battle] mais nuvens e mais cheias
+  sky.renderOrder = 1e6; // [desempenho] céu desenhado por último: as nuvens só são calculadas onde não há prédio na frente
   scene.add(sky);
   // [noite] céu noturno azul-marinho (mais claro no horizonte, pelo brilho da cidade) com estrelas, em vez de preto total
   sky.material.uniforms.nightSky = { value: new THREE.Color(0, 0, 0) }; sky.material.uniforms.stars = { value: 0 };
@@ -128,7 +129,7 @@ export function applyQuality() {
   const r = G.renderer, P = preset(), S = G.settings;
   G.basePixel = Math.min(devicePixelRatio, P.pixel); G.dynScale = G.dynScale || 1;
   r.setPixelRatio(G.basePixel * (S.resolucaoAuto !== false ? G.dynScale : 1));
-  r.shadowMap.enabled = !!S.sombras; G.sun.castShadow = !!S.sombras;
+  const sombraAntes = r.shadowMap.enabled; r.shadowMap.enabled = !!S.sombras; G.sun.castShadow = !!S.sombras;
   r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
   G.sun.shadow.mapSize.set(P.shadowSize, P.shadowSize); G.sun.shadow.map?.dispose(); G.sun.shadow.map = null;
   G.composer?.dispose?.(); G.composer = null;
@@ -157,7 +158,7 @@ export function applyQuality() {
     G.composer = comp;
   }
   // os materiais precisam recompilar quando as sombras ligam/desligam
-  G.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
+  if (sombraAntes !== !!S.sombras) G.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); }); // [battle] antes recompilava tudo a cada troca
   // [qualidade] filtro anisotrópico: 16x no ultra (chão e paredes nítidos mesmo vistos de lado), 8x nos outros
   const aniso = P.anisoMax ? r.capabilities.getMaxAnisotropy() : 8;
   G.scene.traverse(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ['map', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t?.isTexture && t.anisotropy !== aniso && !t.isCanvasTexture) { t.anisotropy = aniso; t.needsUpdate = true; } } });
@@ -248,7 +249,8 @@ export function updateSky(dt) {
   G.solDeFrente = (G.solDeFrente || 0) + (deFrente - (G.solDeFrente || 0)) * Math.min(1, dt * 2.5);
   G.renderer.toneMappingExposure *= 1 - 0.28 * G.solDeFrente;
   if (G.bloom) { G.bloom._base ??= G.bloom.strength; G.bloom.strength = G.bloom._base * (1 - 0.55 * G.solDeFrente) * (0.2 + 0.8 * G.night); } // [battle] de dia o bloom só deixava tudo lavado; à noite faz os faróis/postes/neon brilharem
-  if (G.bloom) G.bloom.threshold = G.interior ? 1.5 : 3.2 - 2.3 * G.night; // de dia só o que for MUITO forte brilha (senão o céu perto do sol estoura a tela)
+  if (G.bloom) G.bloom.threshold = G.interior ? 1.5 : 3.2 - 2.3 * G.night;
+  if (G.bloom) G.bloom.enabled = !!G.interior || G.night > 0.1; // [desempenho] de dia o brilho era invisível e custava ~0,5 ms // de dia só o que for MUITO forte brilha (senão o céu perto do sol estoura a tela)
   if (G.grade) { G.grade.uniforms.night.value = G.night; if (G.grade.uniforms.lift) G.grade.uniforms.lift.value = nk; G.grade.uniforms.warm.value = G.interior ? 0.4 : 1; }
   // a sombra acompanha o jogador
   const p = G.player?.inCar ? G.player.inCar.pos : G.player?.pos || { x: 0, z: 0 };
@@ -503,7 +505,7 @@ export function makeLabel(text, color = '#ffffff', bg = 'rgba(0,0,0,.6)', scale 
   ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillText(text, w / 2, 38);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
-  if (LABELS.size > 400) LABELS.clear();
+  if (LABELS.size > 400) { for (const v of LABELS.values()) { v.mat.map?.dispose(); v.mat.dispose(); } LABELS.clear(); } // [battle] antes só esquecia (vazava 1 textura por mensagem do chat)
   LABELS.set(key, { mat, w });
   const s = new THREE.Sprite(mat);
   s.scale.set(w / 72 * 0.9 * scale, 0.9 * scale, 1); s.renderOrder = 10;

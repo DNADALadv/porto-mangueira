@@ -146,6 +146,7 @@ onFrame((dt, raw) => {
     u.uTime.value = performance.now() / 1000;
     u.uGrain.value = on ? 0.03 : 0; u.uChroma.value = on ? S.chroma : 0; u.uLow.value = on ? low : 0; u.uSepia.value = S.sepia;
     u.uFlash.value = on ? S.flash : 0; u.uSpeed.value = on ? speed : 0; u.uGray.value = on ? S.gray : 0; u.uHurt.value = on ? S.hurt : 0;
+    pass.enabled = on && (S.chroma + low + S.sepia + S.flash + speed + S.gray + S.hurt) > 0.002; // [desempenho] sem efeito ativo, pula a passada inteira
     vig.style.opacity = 0;
   } else if (vig) { // sem pós-processamento (qualidade baixa): só a vinheta HTML
     vig.style.opacity = on ? Math.min(0.9, low * (0.75 + 0.25 * Math.sin(performance.now() / 140)) + S.hurt * 0.6) : 0;

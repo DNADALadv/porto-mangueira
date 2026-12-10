@@ -152,7 +152,7 @@
   .bb-foot .controls { background: none; color: #999; font-size: 13px; margin: 10px auto 0; padding: 0; } .bb-foot .controls b { color: #fff; font-weight: 600; }
   .bb-cred { max-width: 820px; margin: 8px auto 0; color: #666; text-align: center; line-height: 1.5; }
 </style>
-<script>/* testes automáticos com a janela minimizada: ?teste=raf roda os quadros na mão (__step) */ if (/[?&]teste=raf/.test(location.search)) { const q = []; window.requestAnimationFrame = cb => (q.push(cb), q.length); window.__step = (n, dt = 33) => { let t = performance.now(); for (let i = 0; i < n; i++) { const c = q.splice(0); t += dt; for (const f of c) f(t); } return "ok"; }; }</script>
+<script>/* testes automáticos com a janela minimizada: ?teste=raf roda os quadros na mão (__step) */ if (/[?&]teste=raf/.test(location.search)) { const q = []; window.requestAnimationFrame = cb => (q.push(cb), q.length); let ultimo = []; window.__step = (n, dt = 33) => { let t = performance.now(); for (let i = 0; i < n; i++) { if (!q.length) q.push(...ultimo); const c = q.splice(0); ultimo = c; t += dt; for (const f of c) { try { f(t); } catch (e) { console.error(e); } } } return "ok"; }; }</script>
 <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three-addons/" } }</script>
 </head>
 <body>

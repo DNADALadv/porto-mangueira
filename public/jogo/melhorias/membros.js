@@ -90,7 +90,7 @@ let last = performance.now();
       if (p.position.y < gy) { p.position.y = gy; if (L.v.y < -3) { L.v.y *= -0.3; L.v.x *= 0.5; L.v.z *= 0.5; L.w.multiplyScalar(0.4); FX.decal?.('splat', p.position.clone(), undefined, rnd(0.3, 0.6), 0x6a0000); } else { L.rest = true; p.rotation.x = Math.PI / 2 * Math.sign(p.rotation.x || 1); } }
       if (Math.random() < dt * 30) FX.drop?.({ pos: p.position.clone(), vel: new V(rnd(-0.5, 0.5), rnd(-0.5, 0.5), rnd(-0.5, 0.5)), color: 0x8a0000, size: rnd(0.02, 0.04), life: 1, gravity: 14, alpha: 0.95 });
     }
-    if (L.t > 40) { G.scene.remove(p); loose.splice(i, 1); }
+    if (L.t > 40) { G.scene.remove(p); p.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); loose.splice(i, 1); } // [battle] libera a memória de vídeo
   }
   for (let i = spurts.length - 1; i >= 0; i--) {
     const S = spurts[i]; S.t += dt; if (S.t > S.dur || !S.a.model?.root?.parent) { spurts.splice(i, 1); continue; }

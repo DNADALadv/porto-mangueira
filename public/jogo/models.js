@@ -287,7 +287,12 @@ export function animateQA(m, speed, run, attacking, dead, grazing, dt) {
   const to = m.actions[want];
   if (to && m.current !== want) { const from = m.actions[m.current]; to.reset().setEffectiveWeight(1).fadeIn(0.25).play(); from?.fadeOut(0.25); m.current = want; }
   if (to) to.timeScale = want === 'walk' ? Math.max(0.5, Math.min(1.8, speed / 1.3)) : want === 'run' ? Math.max(0.7, Math.min(1.6, speed / (run * 0.85))) : 1;
-  m.mixer.update(dt);
+  // [desempenho] perto: todo quadro; 70-130 m: ~30x/s; longe ou escondido: ~4x/s; morto e deitado: para
+  m.animAcc = (m.animAcc || 0) + dt;
+  if (dead && to && m.animAcc > 4) { m.animAcc = 0; return; }
+  const cam = G.camera?.position, d2 = cam ? (m.root.position.x - cam.x) ** 2 + (m.root.position.z - cam.z) ** 2 : 0;
+  const every = !m.root.visible ? 0.25 : d2 > 130 * 130 ? 0.066 : d2 > 70 * 70 ? 0.033 : 0;
+  if (m.animAcc >= every) { m.mixer.update(Math.min(m.animAcc, 0.25)); m.animAcc = 0; }
 }
 export const MONSTER_YAW = { esqueleto: Math.PI / 2 }; // o modelo do esqueleto vem virado de lado
 // balanço ao andar, bote no ataque, flutuação do fantasma

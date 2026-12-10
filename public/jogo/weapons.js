@@ -1,6 +1,7 @@
 // Armas: soco, pistola, escopeta, metralhadora, lança-foguetes, minigun e canhão do tanque.
 import { G, THREE, rand, sfx, explosionFx, sparks, tracer, spawnParticle, clamp } from './engine.js';
 import { rayBlock, blastProps, RAY_HIT } from './world.js';
+let ROCKET_GEO = null, ROCKET_MAT = null; // [battle] foguete: malha única
 
 export const WEAPONS = {
   soco:         { name: 'Soco', icon: '👊', dmg: 18, rate: 0.42, range: 2.4, melee: true },
@@ -57,7 +58,7 @@ export function shoot(shooter, origin, dir, weaponId) {
   }
   spawnParticle({ pos: origin.clone().addScaledVector(dir, 0.8), color: 0xfff1a0, size: 0.25, life: 0.05 });
   if (W.rocket) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0x556b2f }));
+    const m = new THREE.Mesh(ROCKET_GEO ||= new THREE.CylinderGeometry(0.12, 0.12, 0.9, 6), ROCKET_MAT ||= new THREE.MeshBasicMaterial({ color: 0x556b2f })); /* [battle] compartilhados */
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     m.position.copy(origin); G.scene.add(m);
     G.projectiles.push({ m, pos: origin.clone(), vel: dir.clone().multiplyScalar(W.speed || 60), owner: shooter, W, life: 4 });

@@ -6,7 +6,7 @@ import { REAL_GUN } from '../models.js';
 import { Boat } from '../boat.js';
 import { onFrame } from './fx.js';
 
-export const NOVOS = ['oscar', 'ec135', 'lancha', 'jetski', 'onibus', 'trex', 'dragao_mont', 'nemesis', 'dragao_voo', 'alce', 'urso', 'corca', 'burro', 'cavalo', 'vaca', 'mp5', 'revolver'];
+export const NOVOS = ['oscar', 'ec135', 'lancha', 'jetski', 'onibus', 'dragao_mont', 'nemesis', 'mp5', 'revolver']; // [battle] bichos/T-rex já carregam pelo serra.js (antes baixava e decodificava 2x)
 export const pronto = {};
 for (const n of NOVOS) loadGLTF('n_' + n, `assets/novos/${n}.glb`).then(g => { if (g) pronto[n] = true; if (n === 'mp5' || n === 'revolver') ASSETS.gltf['x_' + n] = g; });
 // armas: a submetralhadora vira a MP5 (o resto continua)

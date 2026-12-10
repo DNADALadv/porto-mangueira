@@ -30,7 +30,7 @@ function windLoop(k) {
     wind.g.gain.setTargetAtTime(k * 0.35 * vol(), a.currentTime, 0.15); wind.f.frequency.setTargetAtTime(300 + k * 1400, a.currentTime, 0.2);
   } catch {}
 }
-function beamLoop(on) {
+function beamLoop(on) { if (on && beamSnd) beamSnd._calado = false;
   try {
     const a = actx();
     if (!beamSnd) { const o1 = a.createOscillator(), o2 = a.createOscillator(), lfo = a.createOscillator(), lg = a.createGain(), g = a.createGain(), f = a.createBiquadFilter();
@@ -208,7 +208,7 @@ function beamMeshes() {
 function raySphere(o, d, c, r) { const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z, b = ox * d.x + oy * d.y + oz * d.z, cc = ox * ox + oy * oy + oz * oz - r * r, h = b * b - cc; if (h < 0) return Infinity; const t = -b - Math.sqrt(h); return t > 0 ? t : Infinity; }
 let beamTick = 0, beamOn = false;
 let beamLast = 0;
-setInterval(() => { if (beamOn && performance.now() - beamLast > 150) stopBeam(G.player); else if (!beamOn && beamSnd) beamLoop(false); }, 100); // [battle] trava: o zumbido nunca fica preso
+setInterval(() => { if (beamOn && performance.now() - beamLast > 150) stopBeam(G.player); else if (!beamOn && beamSnd && !beamSnd._calado) { beamLoop(false); beamSnd._calado = true; } }, 100); /* [battle] só uma vez */ // [battle] trava: o zumbido nunca fica preso
 function stopBeam(P) { if (!beamOn) return; beamOn = false; beamLoop(false); for (const b of beams || []) b.grp.visible = false; if (P?.model?._eyeMat) P.model._eyeMat.opacity = 0; }
 const _eye = new V(), _tg = new V(), _d = new V(), _q = new THREE.Quaternion(), UP = new V(0, 1, 0);
 function beamUpdate(P, dt) {

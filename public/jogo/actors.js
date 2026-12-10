@@ -297,7 +297,13 @@ export class Actor {
     else if (m.monster) animateMonster(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0, G.t);
     else animateAnimal(m, this.phase, Math.min(1, Math.abs(speed) / 3), this.attacking > 0);
   }
-  remove() { G.scene.remove(this.model.root); }
+  remove() {
+    G.scene.remove(this.model.root);
+    const m = this.model; // [battle] libera animação e esqueleto (antes ficavam presos na memória a cada pessoa que sumia)
+    if (m.mixer) { m.mixer.stopAllAction(); m.mixer.uncacheRoot(m.mixer.getRoot()); }
+    m.root.traverse(o => { if (o.isSkinnedMesh) o.skeleton?.dispose?.(); });
+    if (this.bubble?.material?.map && !this.bubble.material.userData?.cache) { /* balões ficam no cache de nomes */ }
+  }
 }
 
 // ---------- objetos dos pedestres ----------

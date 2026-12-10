@@ -7,7 +7,7 @@ import { THREE } from '../engine.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [desempenho] qualidade baixa/média: material "premium" (verniz/clearcoat) dos carros vira o padrão (quase igual, bem mais leve)
-const conv = new Map();
+const conv = new WeakMap(); // [battle] não segura os materiais dos carros que já sumiram
 function leve(m) {
   if (!m?.isMeshPhysicalMaterial) return m;
   let n = conv.get(m);
@@ -45,7 +45,7 @@ function juntar(c) {
       const ck = c.type + '|' + (gi++) + '|' + lista.length + '|' + lista.map(o => o.name + o.geometry.attributes.position.count).join(',');
       const pronto = cacheJunto.get(ck);
       if (pronto) {
-        const m = new THREE.Mesh(pronto.clone(), lista[0].material); m.castShadow = lista[0].castShadow; m.receiveShadow = lista[0].receiveShadow; m.name = 'junto';
+        const m = new THREE.Mesh(pronto, lista[0].material); m.userData.shared = true; /* [battle] a mesma malha para todos os carros iguais (o dano copia antes de amassar) */ m.castShadow = lista[0].castShadow; m.receiveShadow = lista[0].receiveShadow; m.name = 'junto';
         N.add(m); for (const o of lista) o.parent.remove(o); continue;
       }
       const geos = lista.map(o => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(_mm.multiplyMatrices(_inv, o.matrixWorld)); return g; });
