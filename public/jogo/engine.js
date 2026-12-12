@@ -45,7 +45,44 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { preset } from './settings.js';
+import { preset, chaveSettings } from './settings.js';
+
+// ---------- [celular] detecção do aparelho e compatibilidade (Safari/iOS antigo, Android) ----------
+// ?celular=1 força o modo celular (teste no PC) • ?celular=0 desliga • ?leve=1 só pula o conteúdo opcional pesado
+const _qs = new URLSearchParams(location.search), _ua = navigator.userAgent || '';
+const _mm = q => { try { return matchMedia(q).matches; } catch { return false; } };
+const IOS = /iPhone|iPad|iPod/i.test(_ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const CELULAR = _qs.get('celular') === '1' || (_qs.get('celular') !== '0' && (IOS || /Android|Mobile|Silk|Kindle/i.test(_ua) || (_mm('(pointer: coarse)') && !_mm('(any-pointer: fine)'))));
+// polyfills baratos (só entram se faltar): iOS 14/15 e Android antigos
+{
+  const def = (o, k, v) => { if (o && !o[k]) try { Object.defineProperty(o, k, { value: v, writable: true, configurable: true }); } catch {} };
+  const at = function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return i < 0 || i >= this.length ? undefined : this[i]; };
+  def(Array.prototype, 'at', at); def(String.prototype, 'at', at);
+  def(Array.prototype, 'findLast', function (f, t) { for (let i = this.length - 1; i >= 0; i--) if (f.call(t, this[i], i, this)) return this[i]; });
+  def(Array.prototype, 'findLastIndex', function (f, t) { for (let i = this.length - 1; i >= 0; i--) if (f.call(t, this[i], i, this)) return i; return -1; });
+  def(String.prototype, 'replaceAll', function (a, b) { return a instanceof RegExp ? this.replace(a, b) : this.split(a).join(typeof b === 'function' ? b(a) : b); });
+  def(Object, 'hasOwn', (o, k) => Object.prototype.hasOwnProperty.call(o, k));
+  def(window, 'structuredClone', v => (v === undefined ? v : JSON.parse(JSON.stringify(v))));
+  def(window, 'requestIdleCallback', cb => setTimeout(() => cb({ didTimeout: false, timeRemaining: () => 8 }), 1));
+  def(window, 'cancelIdleCallback', id => clearTimeout(id));
+  if (window.AbortSignal) def(AbortSignal, 'timeout', ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });
+  // ctx.roundRect (Safari < 16): o rótulo com nome (makeLabel) quebrava sem ele
+  if (window.CanvasRenderingContext2D) def(CanvasRenderingContext2D.prototype, 'roundRect', function (x, y, w, h, r = 0) {
+    r = Math.min(Array.isArray(r) ? r[0] || 0 : r, w / 2, h / 2);
+    this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+  });
+  // iPhone não tem trava do mouse: sem isto o fluidez.js embrulhava "undefined" e o botão JOGAR dava erro
+  if (window.Element) def(Element.prototype, 'requestPointerLock', function () {});
+  if (!window.AudioContext && window.webkitAudioContext) window.AudioContext = window.webkitAudioContext;
+  // [celular] UM só contexto de áudio para o jogo todo (antes ~15 módulos criavam o seu): no iOS cada um precisava ser
+  // destravado num toque e cada um gasta memória/bateria. Todos continuam funcionando igual (mesmo destino de som).
+  if (CELULAR && window.AudioContext) {
+    const AC0 = window.AudioContext; let unico = null;
+    const AudioContextUnico = function () { if (!unico || unico.state === 'closed') unico = new AC0(); return unico; };
+    AudioContextUnico.prototype = AC0.prototype;
+    window.AudioContext = window.webkitAudioContext = AudioContextUnico;
+  }
+}
 
 export const G = {
   scene: null, camera: null, renderer: null,
@@ -56,6 +93,11 @@ export const G = {
   shake: 0, dayTime: 0.35, raining: false,
   stats: { kills: 0, deaths: 0, carsFallen: 0 },
 };
+// [celular] G.celular: aparelho de toque (qualidade/memória de celular) • G.leve: módulos opcionais pesados (mansões, favela,
+// barcos, árvores reais, carros especiais, pedestres MakeHuman) não carregam • G.memoriaCritica: o aparelho já perdeu o
+// contexto gráfico nesta sessão (ou tem ≤ 2 GB): resolução ainda menor
+G.celular = CELULAR; G.ios = IOS; G.leve = CELULAR || _qs.get('leve') === '1';
+G.memoriaCritica = CELULAR && ((navigator.deviceMemory && navigator.deviceMemory <= 2) || (() => { try { return +sessionStorage.getItem('bb_perdas') > 0; } catch { return false; } })());
 
 // ---------- utilidades ----------
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -73,10 +115,28 @@ export const QUALITY = ['baixo', 'medio', 'alto', 'ultra'];
 
 // ---------- inicialização ----------
 export function initEngine(container) {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+  // [celular] o three.js atual só funciona com WebGL 2: sem ele, explica em português em vez de tela preta
+  const semGL = 'Seu aparelho ou navegador não tem <b>WebGL 2</b>, que o Battle Boys precisa para rodar.<br><br>Atualize o navegador (Chrome, ou Safari do iOS 15 ou mais novo) e tente de novo.<br>No PC: ative a <i>aceleração de hardware</i> nas configurações do navegador.';
+  try { const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw 0; t.getExtension('WEBGL_lose_context')?.loseContext(); } // (libera o contexto de teste: o iOS tem limite de contextos)
+  catch { avisoTela(semGL); throw new Error('WebGL 2 indisponível'); }
+  let renderer;
+  // [celular] antisserrilhado do próprio aparelho (MSAA): nas placas de celular (Mali/Adreno/Apple) ele é quase de graça,
+  // e no celular o pós-processamento (FXAA) fica desligado
+  try { renderer = new THREE.WebGLRenderer({ antialias: CELULAR, powerPreference: 'high-performance', stencil: false }); }
+  catch (e) { avisoTela(semGL); throw e; }
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = CELULAR ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; // [celular] sombra sem o filtro suave (mais leve)
+  // [celular] contexto gráfico perdido (o iOS/Android tira a placa de vídeo de abas que gastam memória demais, ou ao voltar
+  // de outro app): antes a tela congelava preta. Agora avisa e recarrega; na volta a qualidade/resolução já vem menor.
+  let tRecarga = 0;
+  renderer.domElement.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); G.contextoPerdido = true;
+    try { sessionStorage.setItem('bb_perdas', String((+sessionStorage.getItem('bb_perdas') || 0) + 1)); } catch {}
+    avisoTela('Recarregando gráficos…', true);
+    clearTimeout(tRecarga); tRecarga = setTimeout(() => location.reload(), 4000); // se o navegador não devolver o contexto
+  }, false);
+  renderer.domElement.addEventListener('webglcontextrestored', () => { clearTimeout(tRecarga); setTimeout(() => location.reload(), 300); }, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.62;
   container.appendChild(renderer.domElement);
@@ -111,12 +171,13 @@ export function initEngine(container) {
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
   scene.add(sun); scene.add(sun.target);
   const moon = new THREE.DirectionalLight(0x8fa8ff, 0); scene.add(moon); scene.add(moon.target);
+  if (CELULAR) moon.visible = false; // [celular] 1 luz a menos em todo pixel (à noite o próprio sol já vira o luar, ver updateSky)
 
   // ambiente para reflexos (gerado a partir do céu e atualizado quando o sol anda)
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(1000); envScene.add(envSky);
 
-  G.fxLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xff8a30, 0, 40, 1.5); scene.add(l); return l; }); G.fxLightI = 0;
+  G.fxLights = (CELULAR ? [0] : [0, 1, 2]).map(() => { const l = new THREE.PointLight(0xff8a30, 0, 40, 1.5); scene.add(l); return l; }); G.fxLightI = 0; // [celular] 1 luz de clarão (cada luz pesa em todo pixel)
   Object.assign(G, { renderer, scene, camera, hemi, sun, moon, sky, pmrem, envScene, envSky });
   G._instalarShaderAsync?.(); // [desempenho] leve.js: shaders compilam em paralelo, sem congelar
   applyQuality();
@@ -128,6 +189,8 @@ export function initEngine(container) {
 export function applyQuality() {
   const r = G.renderer, P = preset(), S = G.settings;
   G.basePixel = Math.min(devicePixelRatio, P.pixel); G.dynScale = G.dynScale || 1;
+  if (G.memoriaCritica) G.basePixel = Math.min(G.basePixel, 0.8); // [celular] já perdeu a placa de vídeo uma vez: desenha menos pixels
+  if (Number(S.fpsMax) > 0) instalarLimiteFps();
   r.setPixelRatio(G.basePixel * (S.resolucaoAuto !== false ? G.dynScale : 1));
   const sombraAntes = r.shadowMap.enabled; r.shadowMap.enabled = !!S.sombras; G.sun.castShadow = !!S.sombras;
   r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
@@ -162,13 +225,13 @@ export function applyQuality() {
   // os materiais precisam recompilar quando as sombras ligam/desligam
   if (sombraAntes !== !!S.sombras) G.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); }); // [battle] antes recompilava tudo a cada troca
   // [qualidade] filtro anisotrópico: 16x no ultra (chão e paredes nítidos mesmo vistos de lado), 8x nos outros
-  const aniso = P.anisoMax ? r.capabilities.getMaxAnisotropy() : 8;
+  const aniso = P.anisoMax ? r.capabilities.getMaxAnisotropy() : (P.aniso || 8); // [celular] 1-4x (cada amostra a mais gasta banda de memória)
   G.scene.traverse(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ['map', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t?.isTexture && t.anisotropy !== aniso && !t.isCanvasTexture) { t.anisotropy = aniso; t.needsUpdate = true; } } });
   applyLook();
   G.world?.onQuality?.(P);
 }
 // chamada todo quadro: mede o tempo médio e ajusta a resolução (entre 55% e 100%)
-let dynAvg = 16, dynT = 0, dynEspera = 6;
+let dynAvg = 16, dynT = 0, dynEspera = 6, dynFalhou = 9, dynFalhouAte = 0;
 export function dynamicResolution(rawDt) {
   if (G.settings?.resolucaoAuto === false || !G.renderer) return;
   // [desempenho] cada troca de resolução recria a tela e os buffers do pós-processamento (~250 ms de tela parada, medido).
@@ -177,9 +240,13 @@ export function dynamicResolution(rawDt) {
   dynAvg += (rawDt * 1000 - dynAvg) * 0.03; dynT += rawDt; dynEspera -= rawDt;
   if (dynT < 4 || dynEspera > 0) return; dynT = 0;
   let s = G.dynScale || 1;
-  const q = G.settings?.qualidade, min = q === 'baixo' || q === 'medio' ? 0.7 : 0.8;
-  if (dynAvg > 24 && s > min) s = Math.max(min, +(s - 0.1).toFixed(2));
-  else if (dynAvg < 13 && s < 1) s = Math.min(1, +(s + 0.1).toFixed(2));
+  const q = G.settings?.qualidade, min = preset().dynMin ?? (q === 'baixo' || q === 'medio' ? 0.7 : 0.8);
+  // [celular] com limite de FPS o intervalo nunca fica abaixo do alvo (33 ms a 30 FPS): mede contra o alvo, não contra 13/24 ms.
+  // Para subir de novo precisa estar batendo o alvo; e não volta a uma resolução que já falhou antes de 60 s (sem vai-e-vem)
+  const lim = Number(G.settings?.fpsMax) || 0, alvo = lim > 0 ? 1000 / lim : 0;
+  const lento = alvo ? dynAvg > alvo * 1.25 : dynAvg > 24, folga = alvo ? dynAvg < alvo * 1.06 && !(s + 0.1 >= dynFalhou - 0.001 && performance.now() < dynFalhouAte) : dynAvg < 13;
+  if (lento && s > min) { if (alvo) { dynFalhou = s; dynFalhouAte = performance.now() + 60000; } s = Math.max(min, +(s - 0.1).toFixed(2)); }
+  else if (folga && s < 1) s = Math.min(1, +(s + 0.1).toFixed(2));
   if (s !== G.dynScale) {
     G.dynScale = s; dynEspera = 10; const pr = (G.basePixel || 1) * s;
     G.renderer.setPixelRatio(pr); G.composer?.setPixelRatio?.(pr); G.composer?.setSize?.(innerWidth, innerHeight); ajustarNitidez();
@@ -196,9 +263,12 @@ export function applyLook() {
   const S = G.settings; if (!G.renderer) return;
   // [grafico] com pós-processamento, contraste/saturação vão no shader de cor (de graça); sem ele, filtro CSS
   if (G.grade) { G.renderer.domElement.style.filter = ''; G.grade.uniforms.contraste.value = S.contraste ?? 1; G.grade.uniforms.saturacao.value = S.saturacao ?? 1; ajustarNitidez(); }
+  // [celular] filtro CSS no canvas = mais uma passada de composição a cada quadro: só se o valor estiver bem fora do normal
+  else if (CELULAR && Math.abs((S.contraste ?? 1) - 1) < 0.06 && Math.abs((S.saturacao ?? 1) - 1) < 0.06) G.renderer.domElement.style.filter = '';
   else G.renderer.domElement.style.filter = `contrast(${S.contraste}) saturate(${S.saturacao})`;
   // a neblina esconde o que está longe; o que passar disso nem é desenhado
-  if (G.camera) { G.camera.far = Math.min(3600, 2400 * (G.settings?.distancia || 1)); G.camera.updateProjectionMatrix(); }
+  if (G.camera) { G.camera.far = Math.min(3600, (preset().far || 2400) * (G.settings?.distancia || 1)); G.camera.updateProjectionMatrix(); } // [celular] preset().far: menos cenário longe
+  if (Number(S.fpsMax) > 0) instalarLimiteFps();
   applyVolumes();
 }
 export function render() {
@@ -244,7 +314,7 @@ export function updateSky(dt) {
   G.renderer.toneMappingExposure = (0.34 + G.night * (0.12 + 0.14 * NK)) * (S.brilho || 1); // [battle] noite escura de verdade (antes 2,4x o dia = tudo lavado), quem clareia é o luar e os postes
   const dusk = clamp(1 - Math.abs(h) * 5, 0, 1);
   G.scene.fog.color.copy(FOG_NIGHT).lerp(FOG_CITY, NK).lerp(G.raining ? FOG_RAIN : FOG_DAY, day).lerp(FOG_DUSK, dusk * 0.5 * rain);
-  G.scene.fog.density = (G.raining ? 0.0032 : G.interior ? 0 : 0.00085 + (G.camera ? Math.min(0.0006, Math.max(0, 40 - G.camera.position.y) * 0.000015) : 0)) / (S.distancia || 1) * ({ baixo: 1.9, medio: 1.45 }[S.qualidade] || 1); // névoa mais leve: as montanhas aparecem • [battle] baixo/médio: um pouco mais densa (esconde onde o cenário longe deixa de ser desenhado)
+  G.scene.fog.density = (G.raining ? 0.0032 : G.interior ? 0 : 0.00085 + (G.camera ? Math.min(0.0006, Math.max(0, 40 - G.camera.position.y) * 0.000015) : 0)) / (S.distancia || 1) * (preset().neblina || { baixo: 1.9, medio: 1.45 }[S.qualidade] || 1); // [celular] preset().neblina: névoa casada com a distância de desenho menor // névoa mais leve: as montanhas aparecem • [battle] baixo/médio: um pouco mais densa (esconde onde o cenário longe deixa de ser desenhado)
   // [sol] adaptação do olho: olhando para o sol, a exposição e o brilho (bloom) diminuem um pouco
   let deFrente = 0;
   if (G.camera && day > 0 && !G.interior) { G.camera.getWorldDirection(_camDir); deFrente = Math.pow(Math.max(0, _camDir.dot(sunDir)), 6) * day * (G.raining ? 0.3 : 1); }
@@ -265,8 +335,8 @@ export function updateSky(dt) {
   // [desempenho] refazer o reflexo do céu custa um "mini quadro" inteiro (6 fotos do céu + borrão): antes a cada ~6 s = engasgo periódico.
   // Agora só quando o céu muda de verdade (fim de tarde, noite): o reflexo continua acompanhando, só que sem travar
   const leveQ = S.qualidade === 'baixo' || S.qualidade === 'medio';
-  if (envT <= 0 && Math.abs(G.dayTime - lastEnvSun) > (leveQ ? 0.02 : 0.008)) {
-    envT = leveQ ? 12 : 4; lastEnvSun = G.dayTime;
+  if (envT <= 0 && Math.abs(G.dayTime - lastEnvSun) > (CELULAR ? 0.04 : leveQ ? 0.02 : 0.008)) {
+    envT = CELULAR ? 30 : leveQ ? 12 : 4; lastEnvSun = G.dayTime; // [celular] reflexo do céu refeito bem menos vezes
     const eu = G.envSky.material.uniforms;
     for (const k of Object.keys(su)) { if (!eu[k]) continue; if (su[k].value?.copy) eu[k].value.copy(su[k].value); else eu[k].value = su[k].value; }
     const rt = G.pmrem.fromScene(G.envScene, 0, 0.1, 2000);
@@ -281,29 +351,100 @@ export function updateSky(dt) {
 const gltfLoader = new GLTFLoader(), texLoader = new THREE.TextureLoader();
 // o modelo do carro vem compactado (Draco)
 const draco = new DRACOLoader(); draco.setDecoderPath('/vendor/three-addons/libs/draco/gltf/'); gltfLoader.setDRACOLoader(draco);
+if (CELULAR) draco.setWorkerLimit(2); // [celular] cada "trabalhador" do Draco carrega o decodificador inteiro na memória (padrão: 4)
 gltfLoader.setMeshoptDecoder(MeshoptDecoder); // [battle] modelos novos vêm comprimidos com meshopt (bem menores)
 export const ASSETS = { tex: {}, gltf: {} };
+
+// ---------- [celular] memória de vídeo: só a cor (map) e o brilho próprio (faróis, letreiros) das texturas dos modelos ----------
+// Relevo (normal), rugosidade/metal e oclusão são pulados ANTES de baixar/decodificar: nos .gltf com imagens separadas
+// (herói, objetos da rua) nem são baixados; nos .glb nem viram imagem. O que sobra é reduzido para no máximo 512 px.
+// (no PC nada muda)
+const MAPAS_CEL = new Set(['map', 'emissiveMap', 'alphaMap', 'lightMap']), TEX_MAX_CEL = 512;
+gltfLoader.register(parser => {
+  if (CELULAR) {
+    const orig = parser.assignTexture.bind(parser);
+    parser.assignTexture = (params, nome, def, cs) => {
+      if (MAPAS_CEL.has(nome)) return orig(params, nome, def, cs);
+      // sem o mapa de metal/rugosidade o valor fixo do material vale para a peça toda: evita "cromado escuro" e plástico espelhado
+      if (nome === 'metalnessMap') params.metalness = Math.min(params.metalness ?? 1, 0.3);
+      if (nome === 'roughnessMap') params.roughness = Math.max(params.roughness ?? 1, 0.55);
+      return Promise.resolve(null);
+    };
+  }
+  return { name: 'battle_celular' };
+});
+const reduzidasCel = new WeakSet();
+function reduzirTextura(t, max = TEX_MAX_CEL) {
+  if (!t?.isTexture || reduzidasCel.has(t) || t.isCanvasTexture || t.isDataTexture || t.isCompressedTexture || t.isRenderTargetTexture) return;
+  reduzidasCel.add(t);
+  const img = t.image, w = img?.naturalWidth || img?.width || 0, h = img?.naturalHeight || img?.height || 0;
+  if (!w || !h || Math.max(w, h) <= max) return;
+  const k = max / Math.max(w, h), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  try { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); } catch { return; }
+  try { img.close?.(); } catch {} // ImageBitmap grande: solta já (não espera o coletor de lixo)
+  t.image = c; t.needsUpdate = true;
+}
+function aliviarGLTF(g) {
+  g.scene?.traverse(o => { const ms = o.material; if (ms) for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of MAPAS_CEL) reduzirTextura(m[k]); });
+  // o "parser" guarda o arquivo .glb inteiro (e cada pedaço dele) na memória para sempre; ninguém no jogo usa depois de pronto
+  try { g.parser?.cache?.removeAll?.(); } catch {} g.parser = null;
+}
+// [celular] modelo opcional pesado que tem substituto feito em código (o T-rex vira o dinossauro antigo)
+const PULAR_CEL = /(^|\/)novos\/trex\.glb$/i;
+
+// ---------- [celular] barra de carregamento (fina, embaixo, com % e MB baixados) ----------
+const CARGA = { total: 0, feitos: 0, bytes: 0, porUrl: new Map(), el: null, t: 0 };
+function cargaMostrar() {
+  if (!CELULAR) return;
+  if (G.started || CARGA.feitos >= CARGA.total) {
+    clearTimeout(CARGA.t); CARGA.t = setTimeout(() => { if ((G.started || CARGA.feitos >= CARGA.total) && CARGA.el) { CARGA.el.remove(); CARGA.el = null; } }, G.started ? 0 : 1500);
+    if (G.started) return;
+  }
+  if (!CARGA.el) {
+    const el = CARGA.el = document.createElement('div');
+    el.style.cssText = 'position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(88vw,440px);height:24px;border-radius:12px;background:rgba(0,0,0,.65);overflow:hidden;z-index:9999;pointer-events:none;font:700 13px/24px system-ui,Arial,sans-serif;color:#fff;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+    el.innerHTML = '<div style="position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#fe2c55,#25f4ee);opacity:.8;transition:width .3s"></div><span style="position:relative"></span>';
+    document.body.appendChild(el);
+  }
+  const p = CARGA.total ? CARGA.feitos / CARGA.total : 0;
+  CARGA.el.firstChild.style.width = (p * 100).toFixed(1) + '%';
+  CARGA.el.lastChild.textContent = `Carregando ${Math.round(p * 100)}% • ${(CARGA.bytes / 1048576).toFixed(1)} MB`;
+}
+const cargaInicio = () => { CARGA.total++; cargaMostrar(); };
+const cargaFim = () => { CARGA.feitos++; cargaMostrar(); };
+function cargaBytes(url, e) { if (!CELULAR || !e?.loaded) return; CARGA.bytes += e.loaded - (CARGA.porUrl.get(url) || 0); CARGA.porUrl.set(url, e.loaded); cargaMostrar(); }
+
 export function loadTexture(name, url, { repeat = 1, srgb = false } = {}) {
+  // [celular] o chão/paredes ficam só com a cor: relevo e rugosidade (18 imagens de 1024 px) não são baixados (o pbr() do world.js já aceita faltar)
+  if (CELULAR && /_(normal|rug)$/.test(name) && name !== 'agua_normal') return Promise.resolve(null);
+  cargaInicio();
   return new Promise(res => texLoader.load(url, t => {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 8;
+    if (CELULAR) reduzirTextura(t);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = CELULAR ? 2 : 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    ASSETS.tex[name] = t; res(t);
-  }, undefined, () => res(null)));
+    ASSETS.tex[name] = t; cargaFim(); res(t);
+  }, undefined, () => { cargaFim(); res(null); }));
 }
 // [desempenho] baixo/médio/alto: versão do modelo com texturas de 512 px (assets/leve/...). Medido no Iris Xe: as texturas de 1024
 // somavam ~1,4 GB e estouravam a memória de vídeo; reduzir durante o jogo travava (~2 s). Assim o arquivo já vem pronto e menor.
 const LEVE = new Set(['modelos/Soldier', 'monstros/alien', 'monstros/esqueleto', 'monstros/fantasma', 'monstros/garota', 'monstros/machado', 'monstros/mortovivo', 'monstros/robo', 'monstros/zumbi',
   'novos/alce', 'novos/burro', 'novos/cavalo', 'novos/corca', 'novos/dragao_mont', 'novos/ec135', 'novos/jetski', 'novos/lancha', 'novos/lmg', 'novos/m14', 'novos/mp5', 'novos/nemesis', 'novos/onibus', 'novos/oscar',
   'novos/revolver', 'novos/trex', 'novos/ump45', 'novos/urso', 'predios-sf/brownstone', 'predios-sf/downtown', 'predios-sf/industrial', 'predios-sf/midcity']);
-function qualidadeAtual() { if (G.settings?.qualidade) return G.settings.qualidade; try { return JSON.parse(localStorage.getItem('pm_settings') || '{}').qualidade || 'medio'; } catch { return 'medio'; } }
+function qualidadeAtual() { if (G.settings?.qualidade) return G.settings.qualidade; try { return JSON.parse(localStorage.getItem(chaveSettings()) || '{}').qualidade || 'medio'; } catch { return 'medio'; } }
 function urlLeve(url) {
-  const q = qualidadeAtual(); if (q === 'ultra') return url; // [desempenho] texturas de 1024 só no ultra (placa forte); alto já estourava a memória do Iris Xe
+  const q = qualidadeAtual(); if (q === 'ultra' && !CELULAR) return url; // [desempenho] texturas de 1024 só no ultra (placa forte); alto já estourava a memória do Iris Xe • [celular] sempre a versão leve
   const m = /^(.*?assets\/)(.+)\.glb$/i.exec(url); if (!m || !LEVE.has(m[2])) return url;
   return m[1] + 'leve/' + m[2] + '.glb';
 }
 export function loadGLTF(name, url) {
   url = urlLeve(url);
-  return new Promise(res => gltfLoader.load(url, g => { ASSETS.gltf[name] = g; res(g); }, undefined, e => { console.warn('falhou', url, e); res(null); }));
+  if (CELULAR && PULAR_CEL.test(url)) return Promise.resolve(null);
+  cargaInicio();
+  return new Promise(res => gltfLoader.load(url, g => {
+    if (CELULAR) try { aliviarGLTF(g); } catch (e) { console.warn('[celular] aliviar', url, e); }
+    ASSETS.gltf[name] = g; cargaFim(); res(g);
+  }, e => cargaBytes(url, e), e => { console.warn('falhou', url, e); cargaFim(); res(null); }));
 }
 export { SkeletonUtils, mergeGeometries, Water };
 
@@ -337,6 +478,16 @@ function ac() {
 }
 // aba escondida ou minimizada: o som para (evita barulho de tiro/explosão de uma aba esquecida)
 document.addEventListener('visibilitychange', () => { if (!actx) return; if (document.hidden) actx.suspend(); else actx.resume(); });
+// [celular] destrava o som no primeiro toque: o iOS só deixa o áudio tocar se resume() for chamado DENTRO de um toque/clique.
+// Fica escutando (é barato): depois de uma ligação ou de voltar de outro app o iOS deixa o contexto "interrupted" de novo.
+let somDestravado = false;
+function destravarSom() {
+  if (document.hidden) return;
+  let c; try { c = ac(); } catch { return; }
+  if (c.state !== 'running') c.resume?.().catch?.(() => {});
+  if (!somDestravado) { somDestravado = true; try { const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, 22050); s.connect(c.destination); s.start(0); } catch {} } // som vazio: iOS antigo só libera tocando algo
+}
+for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(ev, destravarSom, { capture: true, passive: true });
 export function setVolume(v) { ac(); G.muted = v === 0; applyVolumes(); }
 export function applyVolumes() {
   if (!actx) return; const S = G.settings || {};
@@ -382,8 +533,9 @@ export const SOUND_LIST = ['pistola', 'pistola_longe', 'escopeta', 'escopeta_lon
 export async function loadSounds(progress) {
   let done = 0;
   await Promise.all(SOUND_LIST.map(async n => {
-    try { const r = await fetch(`/jogo/assets/sons/${n}.mp3`); BUF[n] = await ac().decodeAudioData(await r.arrayBuffer()); } catch (e) { console.warn('som', n, e); }
-    progress?.(++done / SOUND_LIST.length);
+    cargaInicio();
+    try { const r = await fetch(`/jogo/assets/sons/${n}.mp3`), ab = await r.arrayBuffer(); if (CELULAR) CARGA.bytes += ab.byteLength; BUF[n] = await ac().decodeAudioData(ab); } catch (e) { console.warn('som', n, e); }
+    cargaFim(); progress?.(++done / SOUND_LIST.length);
   }));
 }
 // [sons] sons extras carregados depois (melhorias/sons.js): nome no BUF = "pasta/arquivo" (ex.: 'unity/pistola_a')
@@ -607,5 +759,39 @@ export function tracer(a, b) {
   const g = new THREE.BufferGeometry().setFromPoints([a, b]);
   const l = new THREE.Line(g, tracerMat); G.scene.add(l);
   setTimeout(() => { G.scene.remove(l); g.dispose(); }, 60);
+}
+
+// ---------- [celular] limite de FPS (30/60) e pausa com a aba escondida ----------
+// Todos os laços do jogo (main.js, fx.js, dano.js, rádio...) usam requestAnimationFrame: aqui eles passam a rodar juntos,
+// no máximo fpsMax vezes por segundo (configuração "Limite de FPS"; 30 no celular = metade do calor e da bateria).
+// Com a aba escondida nada roda (o navegador já pausa; aqui também não roda se a aba voltar a ficar escondida no meio).
+// No PC só é instalado se o jogador escolher um limite.
+let limiteInstalado = false;
+function instalarLimiteFps() {
+  if (limiteInstalado || /[?&]teste=raf/.test(location.search)) return; // (?teste=raf: o index.html controla os quadros na mão)
+  limiteInstalado = true;
+  const raf0 = window.requestAnimationFrame.bind(window);
+  let fila = new Map(), prox = 1, pedido = 0, ultimo = 0;
+  function rodar(agora) {
+    pedido = 0;
+    const lim = Number(G.settings?.fpsMax) || 0;
+    if (document.hidden || (lim > 0 && agora - ultimo < 1000 / lim - 3)) { pedido = raf0(rodar); return; } // (3 ms de folga para o tremor do vsync)
+    ultimo = agora; const cbs = fila; fila = new Map();
+    for (const cb of cbs.values()) { try { cb(agora); } catch (e) { console.error(e); } }
+  }
+  window.requestAnimationFrame = cb => { const id = prox++; fila.set(id, cb); if (!pedido) pedido = raf0(rodar); return id; };
+  window.cancelAnimationFrame = id => { fila.delete(id); };
+}
+if (CELULAR) instalarLimiteFps();
+
+// ---------- [celular] aviso em tela cheia (sem WebGL 2, contexto gráfico perdido) ----------
+function avisoTela(html, girando = false) {
+  let el = document.getElementById('bbAviso');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'bbAviso';
+    el.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:28px;background:rgba(0,0,0,.88);color:#fff;font:600 18px/1.45 system-ui,Arial,sans-serif;text-align:center';
+    (document.body || document.documentElement).appendChild(el);
+  }
+  el.innerHTML = `<div style="max-width:520px">${girando ? '<div style="font-size:34px;margin-bottom:10px">⏳</div>' : '<div style="font-size:34px;margin-bottom:10px">⚠️</div>'}${html}</div>`;
 }
 export { THREE };

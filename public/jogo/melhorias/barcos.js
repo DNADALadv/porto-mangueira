@@ -34,6 +34,7 @@ function fundo(x, z, len) { for (let k = 0; k < 40; k++, z += 4) if (WATER_Y - t
 
 const FILA = Object.keys(BARCOS); let tIni = 6, carregando = false, feito = false;
 function proximo() {
+  if (G.leve) return; // [celular] iate e barcos decorativos (~1,1 MB) não carregam no celular (memória)
   const n = FILA.find(k => !pronto[k] && !pronto['_' + k]); if (!n) return;
   pronto['_' + n] = true; carregando = true;
   loadGLTF('n_' + n, '/jogo/assets/unity/barcos/' + n + '.glb').then(g => { if (g) pronto[n] = true; carregando = false; setTimeout(proximo, 300); });

@@ -25,8 +25,8 @@ onFrame(dt => {
   if (!G.world || !G.camera) return;
   if (!lista) { if ((t -= dt) > 0) return; coletar(); if (!lista.length) { lista = null; t = 3; return; } } // [battle] antes varria a cena inteira todo quadro quando não achava nada
   if ((t -= dt) > 0) return; t = 0.4;
-  const q = G.settings?.qualidade || 'medio', lim = LONGE[q] || 320, cam = G.camera.position;
-  const sombraOk = q === 'alto' || q === 'ultra';
+  const q = G.settings?.qualidade || 'medio', lim = (LONGE[q] || 320) * (G.celular ? 0.6 : 1), cam = G.camera.position; // [celular] mata/pedras somem mais perto
+  const sombraOk = (q === 'alto' || q === 'ultra') && !G.celular;
   for (const it of lista) {
     const d = Math.hypot(it.c.x - cam.x, it.c.z - cam.z) - it.r;
     const v = d < lim; if (it.o.visible !== v) it.o.visible = v;
@@ -62,7 +62,7 @@ onFrame(dt => {
   if (!G.world || !G.camera || !G.started) return;
   if (!estaticos) { if ((tColeta -= dt) > 0) return; coletarEstaticos(); } // espera a vila e os modelos novos montarem
   if ((t2 -= dt) > 0) return; t2 = 0.3;
-  const q = G.settings?.qualidade || 'medio', lim = LONGE_PREDIOS[q] ?? 400, cam = G.camera.position;
+  const q = G.settings?.qualidade || 'medio', lim = Math.min(LONGE_PREDIOS[q] ?? 400, G.celular ? 200 + 120 * ['baixo', 'medio', 'alto', 'ultra'].indexOf(q) : 1e9), cam = G.camera.position; // [celular] 200/320/440/560 m
   if ((G._limpaEst = (G._limpaEst || 0) + 1) % 60 === 0) estaticos = estaticos.filter(it => it.o.parent); // [battle] solta o que já saiu da cena
   for (const it of estaticos) {
     const fora = Math.hypot(it.c.x - cam.x, it.c.z - cam.z) - it.r > lim;
@@ -207,7 +207,7 @@ const _inst = setInterval(() => { if (instalar()) clearInterval(_inst); }, 20);
 const TEXS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'specularIntensityMap', 'specularColorMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'lightMap'];
 const filaTex = [], naFilaTex = new WeakSet(); let tTex = 3, nTex = 0;
 onFrame(dt => {
-  const R = G.renderer, q = G.settings?.qualidade; if (!R || !G.scene || q === 'ultra') return;
+  const R = G.renderer, q = G.settings?.qualidade; if (!R || !G.scene || q === 'ultra' || G.memoriaCritica) return; // [celular] memória no limite: textura só sobe quando aparece de verdade
   if ((tTex -= dt) <= 0) {
     tTex = 3;
     percorrer(topTex, nTex++ % 5 === 0, o => {

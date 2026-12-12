@@ -143,6 +143,7 @@ function montar() {
 
 const FILA = Object.keys(MODELOS); let tIni = 20, carregando = false, feito = false;
 function proximo() {
+  if (G.leve) return; // [celular] mansões e carcaças (~3,9 MB) não carregam no celular (memória)
   const n = FILA.find(k => !pronto[k] && !pronto['_' + k]); if (!n) return;
   pronto['_' + n] = true; carregando = true;
   loadGLTF('man_' + n, '/jogo/assets/unity/' + MODELOS[n].pasta + '/' + n + '.glb').then(g => { if (g) pronto[n] = true; carregando = false; setTimeout(proximo, 300); });

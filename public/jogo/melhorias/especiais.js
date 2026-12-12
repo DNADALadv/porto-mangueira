@@ -138,6 +138,7 @@ G.buildEspecial = (key, T) => { const k = Array.isArray(key) ? key[Math.floor(Ma
 const FILA = ['viatura', 'uno', 'vtr_raptor', 'golf', 'jetta', 'tiguan', 'mercedes', 'slk', 'lambo', 'raptor', 'caveirao'];
 let carregando = false;
 function proximo() {
+  if (G.leve) return; // [celular] 11 carros especiais (~21 MB) não carregam no celular (memória)
   const key = FILA.find(k => !pronto[k] && !pronto['_' + k]); if (!key) return;
   pronto['_' + key] = true; carregando = true;
   loadGLTF('esp_' + key, '/jogo/assets/unity/carros/' + key + '.glb').then(g => { if (g) pronto[key] = true; carregando = false; setTimeout(proximo, 400); });

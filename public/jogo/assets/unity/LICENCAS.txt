@@ -55,3 +55,4 @@ Rádio BRASIL LIVRE FM (assets/radio/unity/, sem alteração): Bill Brasil — "
 Céu (assets/unity/ceu/): HDRI "Kloofendal 48d Partly Cloudy (Pure Sky)" — Greg Zaal, Jarod Guest (Poly Haven), CC0.
 Pesca (assets/unity/pesca/): dourada por BlueMesh (CC BY 4.0); tainha por ffish.asia (CC0); atum por GoldenZtuff (CC BY 4.0); marlim por Carlos.Maciel (CC BY 4.0); tubarão por canyutsai1 (CC BY 4.0).
 Fazenda (assets/unity/fazenda/, Sketchfab, CC BY 4.0): porco "Piglet" por grs; galinha "Chicken" por MAXDESIGN-3D; ovelha "Sheep" por kenchoo (a partir de MightyGangsta13).
+Posto de gasolina (assets/unity/posto/): "Old Gas Station" por CGMeller (Sketchfab), CC BY 4.0.

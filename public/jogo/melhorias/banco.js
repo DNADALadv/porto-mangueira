@@ -130,6 +130,9 @@ function somFuradeira(on) {
     } else if (!on && furaSom) { furaSom.o.stop(); furaSom.lfo.stop(); furaSom = null; }
   } catch { furaSom = null; }
 }
+// pausa, mapa aberto ou aba escondida: o update do interior para de rodar e a furadeira ficava tocando sem parar
+// (o próprio update liga de novo quando o jogo volta)
+setInterval(() => { if (furaSom && (G.paused || G.mapOpen || document.hidden)) somFuradeira(false); }, 250);
 
 // ---------------------------------------------------------------- barra de progresso + vinheta vermelha
 let hud = null;

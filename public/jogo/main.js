@@ -39,7 +39,13 @@ import './melhorias/arvores.js'; // [battle] palmeiras e árvores reais perto da
 import './melhorias/barcos.js'; // [battle] iate e barcos do jogo da Unity, ancorados no píer
 import './melhorias/favela.js'; // [battle] favela no morro a oeste e casas brasileiras (do jogo da Unity)
 import './melhorias/especiais.js'; // [battle] carros especiais do jogo da Unity (Uno, viaturas, Golf, Raptor, Caveirão...)
+import './melhorias/trabalhos.js'; /* [battle] bicos: taxi, paramedico, pizza, vigilante (E no veiculo) */
+import './melhorias/corridas.js'; /* [battle] corridas de rua com fantasma do recorde */
+import './melhorias/posto.js'; /* [battle] posto de gasolina da Unity */
+import './melhorias/bandidos.js'; /* [battle] bandidos do morro (Bandit.cs da Unity) */
+import './melhorias/caixas.js'; /* [battle] caixas eletronicos que explodem */
 import './melhorias/leve.js';    // [battle] desempenho: árvores/pedras longe não desenham, sem sombra delas no baixo/médio  // [battle] menu de heróis (U), dragões, dragão de montaria, domar e montar animais // [battle] atropelar/bater no amigo, carona (G), mesmo céu, voz (I)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
+import './melhorias/celular.js'; // [celular] controles de toque (liga sozinho no celular; ?celular=1 força no PC)
 import { initOnline, updateOnline } from './mp.js';
 import { pollGamepad } from './gamepad.js';
 import { updateInteriors } from './interiors.js';
@@ -251,6 +257,8 @@ G.onKeyUp = code => { if (code === 'Tab') closeWheel(); };
 G.onKey = code => {
   if (G.shopOpen) return G.shopKey?.(code);
   if (G.mapOpen) { if (code === 'KeyM' || code === 'Escape' || code === 'KeyP') closeMap(); return; }
+  // pausado (menu de pausa/configurações): o mundo está parado — F entrava/saía do carro, Tab abria a roda, R recarregava...
+  if (G.paused && G.started && !['KeyP', 'KeyO', 'KeyK', 'KeyH', 'KeyL'].includes(code)) return;
   if (code === 'KeyM') return toggleMap();
   if (code === 'KeyE' && G.useDoor?.()) return;
   if (code === 'KeyF' || code === 'KeyE') G.player.tryCarToggle();
@@ -284,6 +292,7 @@ G.onKey = code => {
     announce('🎨 Gráficos: ' + (NOME_Q[S.qualidade] || S.qualidade.toUpperCase()), 'Shift+Q troca • O abre as configurações', '#25f4ee');
   }
 };
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.celular && G.started && !G.paused) pause(true); }); // [celular] app em segundo plano pausa
 function pause(on) {
   G.paused = on; document.getElementById('pause').classList.toggle('show', on && G.started);
   if (on) { document.exitPointerLock?.(); engineSound(false); }
@@ -389,7 +398,7 @@ function regen(dt) { const P = G.player; if (!P.dead && P.hp < 50 && G.t - (G.la
 let rain;
 function updateRain(dt) {
   if (G.raining && !rain) {
-    const n = 2500, geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 3);
+    const n = G.celular ? 800 : 2500, geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { pos[i * 3] = rand(-60, 60); pos[i * 3 + 1] = rand(0, 40); pos[i * 3 + 2] = rand(-60, 60); }
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     rain = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xaaccff, size: 0.12, transparent: true, opacity: 0.7 })); G.scene.add(rain);

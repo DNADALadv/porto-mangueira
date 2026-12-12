@@ -1,0 +1,9 @@
+posto.glb — "Old Gas Station" por CGMeller (sketchfab.com/CGMeller)
+Licença: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+Veio do projeto da Unity (Art/ThirdParty/Sketchfab/Predios/posto_antigo.glb; listado em Art/ThirdParty/CREDITOS.md).
+Alterações: otimizado com otimizar.mjs (texturas 512 webp, Draco, malhas pesadas simplificadas: 28 mil -> 23 mil triângulos);
+no jogo, o chão gigante, a rua e os postes/fios distantes do modelo são descartados e as peças são juntadas por material.
+Usado por melhorias/posto.js.
+
+bombeiros_test.glb — arquivo de teste NÃO usado pelo jogo ("Fire Station No. 1" de CommonSpence, CC BY 4.0).
+O Windows não deixou apagar; pode ser removido/excluído da publicação.
