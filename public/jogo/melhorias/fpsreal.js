@@ -15,6 +15,18 @@ const ARMAS = {
   metralhadora: { f: 'fp_ak47', len: 0.88, alvo: [0.14, -0.18, -0.74] },
   /* sniper fica com a arma feita à mão: o modelo fp_sniper mostra o toco do ombro perto da câmera e a luneta é uma peça solta */
   minigun:      { f: 'fp_minigun', len: 0.95, alvo: [0.1, -0.27, -0.78], cortes: 'Fire:0-6,Idle:7-60,Reload:61-128,Equip:140-159' },
+  // [armas2] armas novas (assets/unity/armas2/, créditos no CREDITOS.txt de lá). Conferidas desenhando a pose parada, o
+  // tiro, a recarga e o saque no node (nenhuma peça a menos de 12 cm tampando o meio da tela).
+  //   cam: usa a câmera do próprio arquivo (a M4 vem com a "FPS_Camera" do autor); alvo aí só serve para a mira (ADS)
+  //   frente 'ombros': a frente é ombros → arma (a faca não tem cano; as duas SMGs lado a lado enganavam o eixo comprido)
+  //   escala: multiplica a escala pelos ombros (0,38 m entre eles); luneta: na mira a arma some (zoom no armas2.js)
+  m4:           { f: 'fp_m4', dir: 'armas2', len: 0.84, cam: true, desloca: [0.03, -0.015, -0.06], alvo: [0.068, -0.1, -0.22] },
+  scorpion:     { f: 'fp_scorpion', dir: 'armas2', len: 0.82, alvo: [0.12, -0.17, -0.55] },
+  magnum:       { f: 'fp_revolver', dir: 'armas2', len: 0.3, alvo: [0.1, -0.12, -0.38], cortes: 'Fire:0-13,Reload:14-222,Equip:223-268,Idle:270-295' },
+  cal50:        { f: 'fp_50cal', dir: 'armas2', len: 1.45, alvo: [0.17, -0.22, -0.95], cortes: 'Fire:0-11,Reload:12-132,Equip:153-174,Idle:175-199', luneta: true },
+  carabina:     { f: 'fp_carbine', dir: 'armas2', len: 0.9, alvo: [0.14, -0.18, -0.74], cortes: 'Fire:0-6,Reload:9-68,Equip:155-177,Idle:178-204', luneta: true },
+  faca:         { f: 'fp_faca', dir: 'armas2', len: 0.3, alvo: [0.13, -0.17, -0.42], cortes: 'Fire:41-60,Equip:81-99,Idle:100-100', frente: 'ombros', escala: 0.55 },
+  dual:         { f: 'fp_dual', dir: 'armas2', len: 0.36, alvo: [0, -0.16, -0.5], cortes: 'Fire:0-7,Reload:8-53,Equip:55-76,Idle:77-101', frente: 'ombros', escala: 1 },
 };
 const BRACO = /arm|sleeve|glove|hand|knuckle|cloth|watch|body|shirt/i;
 const estado = {}; // f -> 'baixando' | 'pronto' | 'falhou'
@@ -83,7 +95,7 @@ function montar(id) {
     if (A.desloca) holder.position.add(new THREE.Vector3(...A.desloca));
     const muzzle = new THREE.Object3D(); muzzle.position.set(0.1, -0.1, -0.9); root.add(muzzle);
     for (const n of ['Fire', 'AimFire', 'Equip', 'Reload', 'ReloadFull']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce); acts[n].clampWhenFinished = true; }
-    const R = { real: true, g: root, model, mixer, acts, atual: null, muzzle, id, A, P: {}, hip: [0, 0, 0], ads: 0, sightY: 0, melee: false, recarregando: false, ocupadoAte: 0 };
+    const R = { real: true, g: root, model, mixer, acts, atual: null, muzzle, id, A, P: {}, hip: [0, 0, 0], ads: 0, sightY: 0, melee: !!WEAPONS[id]?.melee, recarregando: false, ocupadoAte: 0 };
     tocar(R, acts.Equip ? 'Equip' : 'Idle', 0.05);
     return R;
   }
@@ -92,12 +104,14 @@ function montar(id) {
   for (const p of pts) { const dx = p.x - gc.x, dz = p.z - gc.z; cxx += dx * dx; czz += dz * dz; cxz += dx * dz; }
   const ang = 0.5 * Math.atan2(2 * cxz, cxx - czz), fwd = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
   const tras = sh || bracos(model) || new THREE.Vector3(); if (fwd.dot(gc.clone().sub(tras)) < 0) fwd.negate(); if (A.inverte) fwd.negate(); /* (sniper: o centro dos braços fica na frente do meio da arma) */
+  if (A.frente === 'ombros' && sh) { const f2 = gc.clone().sub(sh).setY(0); if (f2.lengthSq() > 1e-10) fwd.copy(f2.normalize()); } /* [armas2] */
   if (!(fwd.lengthSq() > 0.5)) fwd.set(0, 0, 1);
   // comprimento ao longo da frente (sem 4% das pontas: cápsulas e peças soltas)
   const proj = pts.map(p => p.dot(fwd)).sort((a, b) => a - b), k = Math.floor(proj.length * 0.04);
   const len = Math.max(1e-4, proj[proj.length - 1 - k] - proj[k]); let esc = A.len / len;
   // regra do projeto da Unity: se os ombros ficarem fora de 25-60 cm nessa escala, a medida da arma estava errada — usa os ombros
-  const os = ossosOmbro(model); if (os) { const d = os[0].distanceTo(os[1]); if (d > 1e-5 && (d * esc < 0.25 || d * esc > 0.6)) esc = 0.38 / d; }
+  // ([armas2] A.escala: sempre pelos ombros, vezes esse número)
+  const os = ossosOmbro(model); if (os) { const d = os[0].distanceTo(os[1]); if (d > 1e-5 && (A.escala || d * esc < 0.25 || d * esc > 0.6)) esc = 0.38 / d * (+A.escala || 1); }
   // gira a frente para -Z (para onde a câmera olha), escala e põe o meio da arma no alvo
   const q = new THREE.Quaternion().setFromUnitVectors(fwd, new THREE.Vector3(0, 0, -1));
   holder.quaternion.copy(q); holder.scale.setScalar(esc);
@@ -106,7 +120,7 @@ function montar(id) {
   // boca do cano: frente da arma, na altura do meio
   const muzzle = new THREE.Object3D(); muzzle.position.set(A.alvo[0], A.alvo[1] + 0.03, A.alvo[2] - A.len * 0.55); root.add(muzzle);
   for (const n of ['Fire', 'AimFire', 'Equip', 'Reload', 'ReloadFull']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce); acts[n].clampWhenFinished = true; }
-  const R = { real: true, g: root, model, mixer, acts, atual: null, muzzle, id, A, P: {}, hip: [0, 0, 0], ads: 0, sightY: 0, melee: false, recarregando: false, ocupadoAte: 0 };
+  const R = { real: true, g: root, model, mixer, acts, atual: null, muzzle, id, A, P: {}, hip: [0, 0, 0], ads: 0, sightY: 0, melee: !!WEAPONS[id]?.melee, recarregando: false, ocupadoAte: 0 };
   tocar(R, acts.Equip ? 'Equip' : 'Idle', 0.05);
   return R;
 }
@@ -128,7 +142,7 @@ G.fpReal = {
   pedir(id) { // baixa em segundo plano; quando chega, o viewmodel remonta
     const A = ARMAS[id]; if (!A || estado[A.f]) return;
     estado[A.f] = 'baixando';
-    loadGLTF('fp_' + A.f, '/jogo/assets/unity/fps/' + A.f + '.glb').then(g => { estado[A.f] = g ? 'pronto' : 'falhou'; if (g && window.__vm) window.__vm.id = undefined; });
+    loadGLTF('fp_' + A.f, '/jogo/assets/unity/' + (A.dir || 'fps') + '/' + A.f + '.glb').then(g => { estado[A.f] = g ? 'pronto' : 'falhou'; if (g && window.__vm) window.__vm.id = undefined; });
   },
   montar(id) {
     // [desempenho] cada arma é montada UMA vez (antes: clonava modelo + materiais e medida de novo a cada troca de arma);
@@ -160,6 +174,6 @@ G.fpReal = {
     const sx = THREE.MathUtils.clamp(VM.swayX, -0.02, 0.02), sy = THREE.MathUtils.clamp(VM.swayY, -0.02, 0.02);
     g.position.set(-R.A.alvo[0] * VM.ads + Math.sin(VM.bobT) * amp + sx, (-R.A.alvo[1] - 0.05) * VM.ads - Math.abs(Math.cos(VM.bobT)) * amp + sy - VM.wall * 0.05, VM.kick * 0.02 + VM.wall * 0.1);
     g.rotation.set(VM.kick * 0.03 + sy * 2 + VM.wall * 0.5, sx * -2, 0);
-    VM.root.visible = !(ads && R.id === 'sniper' && VM.ads > 0.85); // na luneta a arma some
+    VM.root.visible = !(ads && (R.id === 'sniper' || R.A.luneta) && VM.ads > 0.85); // na luneta a arma some
   },
 };

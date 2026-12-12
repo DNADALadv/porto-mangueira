@@ -218,6 +218,9 @@ function leave(instant) {
   const I = G.interior; if (!I) return;
   const done = () => {
     const P = G.player;
+    // [battle] morreu (ou foi jogado para fora) com o menu da Armas & Cia aberto: fecha o menu, senão G.shopOpen
+    // ficava true e todas as teclas iam para a loja (jogo travado depois de renascer)
+    if (I.type === 'armas' && !G.painelExtra && document.getElementById('shop')?.classList.contains('show')) closeShop(instant);
     try { HOOKS[I.type]?.onLeave?.(I); } catch (e) { console.error('interior', e); }
     for (const b of I.root.userData.cols) removeCollider(b);
     for (const a of I.root.userData.npc) { a.remove(); const i = G.actors.indexOf(a); if (i >= 0) G.actors.splice(i, 1); }
@@ -248,6 +251,14 @@ const SHOP = [
   { id: 'katana', price: 1200 },
   { id: 'granada', price: 1500, ammo: 3 },
   { id: 'flashbang', price: 900, ammo: 3 },
+  // [armas2] armas novas do jogo da Unity (melhorias/armas2.js)
+  { id: 'faca', price: 500 },
+  { id: 'magnum', price: 1800, ammo: 24 },
+  { id: 'scorpion', price: 2000, ammo: 90 },
+  { id: 'dual', price: 3200, ammo: 120 },
+  { id: 'm4', price: 4500, ammo: 90 },
+  { id: 'carabina', price: 5000, ammo: 30 },
+  { id: 'cal50', price: 12000, ammo: 10 },
   { sec: 'MUNIÇÃO' },
   { ammoFor: 'pistola', price: 60, ammo: 36, name: 'Balas 9 mm', desc: '+36 balas de pistola' },
   { ammoFor: 'smg', price: 120, ammo: 90, name: 'Balas de submetralhadora', desc: '+90 balas' },
@@ -258,6 +269,12 @@ const SHOP = [
   { ammoFor: 'minigun', price: 1500, ammo: 400, name: 'Cinta da minigun', desc: '+400 balas' },
   { ammoFor: 'granada', price: 1200, ammo: 3, name: 'Caixa de granadas M67', desc: '+3 granadas' },
   { ammoFor: 'flashbang', price: 700, ammo: 3, name: 'Caixa de granadas de luz', desc: '+3 granadas de luz' },
+  { ammoFor: 'magnum', price: 120, ammo: 24, name: 'Balas .357 Magnum', desc: '+24 balas' },
+  { ammoFor: 'scorpion', price: 120, ammo: 90, name: 'Balas da Scorpion', desc: '+90 balas' },
+  { ammoFor: 'dual', price: 200, ammo: 120, name: 'Balas das SMGs duplas', desc: '+120 balas' },
+  { ammoFor: 'm4', price: 200, ammo: 90, name: 'Balas 5,56 da M4', desc: '+90 balas' },
+  { ammoFor: 'carabina', price: 220, ammo: 30, name: 'Balas da carabina', desc: '+30 balas' },
+  { ammoFor: 'cal50', price: 600, ammo: 10, name: 'Balas calibre .50', desc: '+10 balas' },
   { sec: 'EQUIPAMENTO' },
   { id: 'colete', price: 600, name: 'Colete à prova de balas', icon: '🛡️', desc: 'colete cheio (100)' },
   { id: 'vida', price: 150, name: 'Kit médico', icon: '❤️', desc: 'vida cheia' },
@@ -303,7 +320,9 @@ function buy() {
   sfx.cash?.(); renderShop();
 }
 function openShop() { G.shopOpen = true; shopSel = BUYABLE[0]; document.exitPointerLock?.(); renderShop(); document.getElementById('shop').classList.add('show'); }
-function closeShop() { G.shopOpen = false; document.getElementById('shop').classList.remove('show'); document.querySelector('#game canvas')?.requestPointerLock?.(); }
+function closeShop(semMouse) { G.shopOpen = false; document.getElementById('shop').classList.remove('show'); if (!semMouse && !G.player?.dead) document.querySelector('#game canvas')?.requestPointerLock?.(); }
+// [battle] rede de segurança: menu da loja de armas aberto com o jogador morto ou fora da loja → fecha
+TICKS.push(() => { if (G.shopOpen && !G.painelExtra && (G.player?.dead || G.interior?.type !== 'armas') && document.getElementById('shop')?.classList.contains('show')) closeShop(true); });
 G.shopKey = code => {
   if (G.painelExtra) return G.painelExtra(code); // painel de outra loja (melhorias/lojas.js) aberto
   if (G._aparenciaAberta || G.interior?.type !== 'armas') return; // menu de aparência tem teclado próprio: ENTER não pode comprar arma
@@ -325,7 +344,7 @@ G.nearDoor = () => {
     if (Math.hypot(P.pos.x - IX, P.pos.z - (IZ + D / 2 - 1)) < 1.3) return { help: 'Aperte <kbd>E</kbd> para sair.', act: () => leave() };
     const h = HOOKS[I.type]?.near?.(I, P); if (h) return h;
     if (I.type === 'armas' && Math.hypot(P.pos.x - IX, P.pos.z - (IZ - 1.6)) < 2.2) return { help: 'Aperte <kbd>E</kbd> para ver as armas.<br><small>Seu dinheiro: R$ ' + Math.floor(G.money).toLocaleString('pt-BR') + '</small>', act: openShop };
-    if (I.type === 'loja' && I.root.userData.cashier && !I.root.userData.cashier.dead && !I.robbing && !I.door.robbedAt) return { help: 'Mire a arma no <b>caixa</b> para assaltar o mercadinho.' };
+    if (I.type === 'loja' && I.root.userData.cashier && !I.root.userData.cashier.dead && !I.robbing && !roubadoRecente(I.door)) return { help: 'Mire a arma no <b>caixa</b> para assaltar o mercadinho.' };
     return null;
   }
   if ((nearT -= G.dt || 0.016) <= 0) { nearT = 0.4; nearList = (G.world.doors || []).filter(d => BUILD[d.type] && Math.abs(d.x - P.pos.x) < 30 && Math.abs(d.z - P.pos.z) < 30); }
@@ -372,12 +391,18 @@ export function updateInteriors(dt) {
   }
   for (const g of pool) if (g.visible) { g.children[1].position.y = 1.9 + Math.sin(G.t * 3) * 0.15; g.children[1].rotation.y += dt * 2; }
 }
+// [battle] o mercadinho assaltado repõe o caixa depois de 7 min (antes cada um só podia ser assaltado 1x por sessão)
+const ROUBO_RECARGA = 420;
+const roubadoRecente = d => !!d.robbedAt && G.t - d.robbedAt < ROUBO_RECARGA;
 function robbery(dt, I) {
   const c = I.root.userData.cashier, P = G.player; if (!c || c.dead) return;
-  if (I.door.robbedAt && !I.robbing) return;
   const aiming = (G.mouse.right || G.mouse.down) && !WEAPONS[P.weapon]?.melee;
   const to = new THREE.Vector3(c.pos.x - P.pos.x, 0, c.pos.z - P.pos.z), dist = to.length();
   const dir = P.aimDir(); const looking = to.normalize().dot(new THREE.Vector3(dir.x, 0, dir.z).normalize()) > 0.93;
+  if (!I.robbing && roubadoRecente(I.door)) { // caixa ainda vazio: só reclama quando o jogador aponta a arma
+    if (aiming && looking && dist < 10 && !I._avisoRoubo) { I._avisoRoubo = true; c.say(`De novo?! O caixa tá vazio… volta daqui a uns ${Math.ceil((ROUBO_RECARGA - (G.t - I.door.robbedAt)) / 60)} min.`, 5); }
+    return;
+  }
   if (!I.robbing && aiming && looking && dist < 10) {
     I.robbing = { t: 0, drops: 0 }; I.door.robbedAt = G.t;
     c.say('Calma! Não atira! Leva tudo!', 6); sfx.siren?.(); G.addWanted(1);

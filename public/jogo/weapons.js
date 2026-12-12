@@ -18,8 +18,19 @@ export const WEAPONS = {
   katana:       { name: 'Katana', icon: '🗡️', dmg: 75, rate: 0.5, range: 3.1, melee: true, swing: 0.36 },
   granada:      { name: 'Granada M67', icon: '💣', thrown: true, dmg: 230, radius: 7.5, fuse: 3, rate: 0.9, mag: 1, reload: 0.45, kick: 0, recoil: 0 },
   flashbang:    { name: 'Granada de Luz', icon: '✨', thrown: true, flash: true, dmg: 0, radius: 16, fuse: 1.8, rate: 0.9, mag: 1, reload: 0.45, kick: 0, recoil: 0 },
+  // [armas2] armas que faltavam do jogo da Unity (modelos/sons/3ª pessoa em melhorias/armas2.js). "som" = som de reserva/eco
+  m4:           { name: 'Fuzil M4', icon: '🔫', dmg: 21, rate: 0.085, range: 110, spread: 0.022, mag: 30, reload: 2.1, recoil: 0.008, kick: 0.4 },
+  scorpion:     { name: 'Scorpion Evo 3', icon: '🔫', dmg: 14, rate: 0.06, range: 70, spread: 0.036, mag: 30, reload: 1.8, recoil: 0.006, kick: 0.28, som: 'smg' },
+  magnum:       { name: 'Revólver Magnum', icon: '🔫', head: 3.2, dmg: 62, rate: 0.55, range: 100, spread: 0.008, mag: 6, reload: 3.2, recoil: 0.05, kick: 1.1 },
+  cal50:        { name: 'Fuzil Calibre .50', icon: '🎯', head: 5, dmg: 260, rate: 1.6, range: 520, spread: 0.0015, mag: 5, reload: 3, recoil: 0.11, kick: 1.5, luneta: 18 },
+  carabina:     { name: 'Carabina com Luneta', icon: '🎯', head: 3, dmg: 48, rate: 0.32, range: 220, spread: 0.006, mag: 10, reload: 2.2, recoil: 0.025, kick: 0.7, luneta: 30 },
+  faca:         { name: 'Faca de Combate', icon: '🔪', dmg: 45, rate: 0.38, range: 2.3, melee: true, swing: 0.3, som: 'machado' },
+  dual:         { name: 'SMGs Duplas', icon: '🔫', dmg: 13, rate: 0.05, range: 60, spread: 0.05, mag: 60, reload: 2.4, recoil: 0.006, kick: 0.25, som: 'smg' },
+  // [armas2] metralhadora montada na lancha (não aparece na roda de armas; munição infinita)
+  barco_mg:     { name: 'Metralhadora do Barco', icon: '🚤', dmg: 34, rate: 0.085, range: 450, spread: 0.012, recoil: 0.004 },
 };
-export const WEAPON_ORDER = ['soco', 'machado', 'pistola', 'smg', 'escopeta', 'metralhadora', 'sniper', 'lanca', 'minigun', 'katana', 'granada', 'flashbang'];
+// (as armas novas ficam no fim: os números 1-9/0 continuam escolhendo as mesmas armas de antes)
+export const WEAPON_ORDER = ['soco', 'machado', 'pistola', 'smg', 'escopeta', 'metralhadora', 'sniper', 'lanca', 'minigun', 'katana', 'granada', 'flashbang', 'm4', 'scorpion', 'magnum', 'cal50', 'carabina', 'faca', 'dual'];
 // golpe de katana: levanta no ombro direito e corta na diagonal até a esquerda (t = tempo que falta do golpe)
 export function katanaPose(t) {
   if (!(t > 0)) return { x: 0, y: 0, z: 0 };
@@ -50,14 +61,14 @@ export function shoot(shooter, origin, dir, weaponId) {
   if (W.thrown) { G.throwGrenade?.(shooter, origin, dir, weaponId); return; } // [granadas] arremesso em arco (melhorias/granadas.js)
   const dp = Math.hypot(origin.x - G.player.pos.x, origin.z - G.player.pos.z);
   // tiros de NPC só fazem barulho perto do jogador (antes, tiroteios a 160 m pareciam tiro "do nada")
-  if (isPlayer || dp < 90) sfx.shot(weaponId, isPlayer ? null : origin);
+  if (isPlayer || dp < 90) sfx.shot(W.som || weaponId, isPlayer ? null : origin); /* [armas2] W.som: arma nova usa o som (e o eco) de uma parecida */
   // os pedestres por perto saem correndo
   for (const a of G.actors) if (a.kind === 'civil' && !a.dead && Math.hypot(a.pos.x - origin.x, a.pos.z - origin.z) < 30) { a.state = 'flee'; a.fleeFrom = origin.clone(); }
   if (W.melee) {
     for (const a of G.actors) {
       if (a === shooter || a.dead) continue;
       tmp.set(a.pos.x - origin.x, 0, a.pos.z - origin.z);
-      if (tmp.length() < W.range + a.radius && tmp.normalize().dot(new THREE.Vector3(dir.x, 0, dir.z).normalize()) > 0.4) { a.damage(W.dmg, shooter); if (weaponId === 'machado') { sfx.axeHit(true, a.pos); spawnParticle({ pos: a.pos.clone().setY(1.3), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: 0x9a0d0d, size: 0.2, life: 0.5, gravity: 12 }); } else if (weaponId === 'katana') { G.somExtra?.corte?.(a.pos) || sfx.axeHit(true, a.pos); a._hitDir = { d: new THREE.Vector3(dir.x, 0.2, dir.z), p: a.pos.clone().setY(1.3), t: G.t, head: false }; for (let k = 0; k < 4; k++) spawnParticle({ pos: a.pos.clone().setY(1.3), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: 0x9a0d0d, size: 0.15, life: 0.5, gravity: 12 }); if (isPlayer) G.onHitMarker?.(); } else sfx.hit(); }
+      if (tmp.length() < W.range + a.radius && tmp.normalize().dot(new THREE.Vector3(dir.x, 0, dir.z).normalize()) > 0.4) { a.damage(W.dmg, shooter); if (weaponId === 'machado') { sfx.axeHit(true, a.pos); spawnParticle({ pos: a.pos.clone().setY(1.3), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: 0x9a0d0d, size: 0.2, life: 0.5, gravity: 12 }); } else if (weaponId === 'katana' || weaponId === 'faca') { G.somExtra?.corte?.(a.pos) || sfx.axeHit(true, a.pos); a._hitDir = { d: new THREE.Vector3(dir.x, 0.2, dir.z), p: a.pos.clone().setY(1.3), t: G.t, head: false }; for (let k = 0; k < 4; k++) spawnParticle({ pos: a.pos.clone().setY(1.3), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: 0x9a0d0d, size: 0.15, life: 0.5, gravity: 12 }); if (isPlayer) G.onHitMarker?.(); } else sfx.hit(); }
     }
     if (isPlayer) for (const pr of G.mp?.list() || []) {
       tmp.set(pr.pos.x - origin.x, 0, pr.pos.z - origin.z);
@@ -150,7 +161,7 @@ export function fxShot(o, d, weaponId) {
   const W = WEAPONS[weaponId]; if (!W) return;
   const origin = new THREE.Vector3(o.x, o.y, o.z), dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
   if (W.thrown) { G.throwGrenade?.(null, origin, dir, weaponId, true); return; } // [granadas] granada de outro jogador: só o efeito (o dano vem pela rede)
-  if (Math.hypot(origin.x - G.player.pos.x, origin.z - G.player.pos.z) < 160) sfx.shot(weaponId, origin);
+  if (Math.hypot(origin.x - G.player.pos.x, origin.z - G.player.pos.z) < 160) sfx.shot(W.som || weaponId, origin);
   if (W.melee) return;
   spawnParticle({ pos: origin.clone().addScaledVector(dir, 0.8), color: 0xfff1a0, size: 0.25, life: 0.05 });
   let t = rayBlock(origin, dir, W.range || 200); if (!isFinite(t)) t = W.range || 200;

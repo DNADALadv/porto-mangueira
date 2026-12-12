@@ -349,10 +349,13 @@ export class Car {
       if (bloqueadoNaFrente(this, this.pos.x + Math.sin(this.yaw) * kf, this.pos.z + Math.cos(this.yaw) * kf, G.player.inCar ? G.player.inCar.pos : G.player.ride ? null : G.player.pos)) { throttle = 0; brake = true; }
     } else if (this.lane && this.driver === 'npc') {
       const L = this.lane, want = L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
-      const off = L.axis === 'x' ? this.pos.x - L.c : this.pos.z - L.c;
-      const corr = clamp(off * 0.08, -0.5, 0.5) * (L.axis === 'x' ? -L.dir : L.dir);
+      // [sirene] viatura do jogador com a sirene ligada logo atrás: encosta 2,6 m para a beira da pista e quase para
+      const enc = G.sireneEncosta ? G.sireneEncosta(this) : 0, beira = enc * 2.6;
+      const off = L.axis === 'x' ? this.pos.x - (L.c + Math.cos(want) * beira) : this.pos.z - (L.c - Math.sin(want) * beira);
+      const corr = clamp(off * (enc ? 0.25 : 0.08), -0.5, 0.5) * (L.axis === 'x' ? -L.dir : L.dir);
       steer = clamp(angleDiff(this.yaw, want + corr) * 2, -1, 1);
-      throttle = this.speed < 13 ? 0.6 : 0;
+      throttle = enc ? (this.speed < 2 ? 0.25 : 0) : this.speed < 13 ? 0.6 : 0;
+      if (enc && this.speed > 4) brake = true;
       // freia se tiver alguém na frente
       const ahead = _ahead.set(this.pos.x + Math.sin(this.yaw) * 7, 0, this.pos.z + Math.cos(this.yaw) * 7);
       const blocked = bloqueadoNaFrente(this, ahead.x, ahead.z, G.player.inCar ? G.player.inCar.pos : G.player.pos);

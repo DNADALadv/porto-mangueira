@@ -1,0 +1,3 @@
+pombo.glb: "Pigeon" — kenchoo (Sketchfab), licença CC BY 4.0 (simplificado para ~2 mil triângulos).
+pombo_voo.glb: "Animated pigeon" — xyina124 (Sketchfab), licença CC BY 4.0 (penas simplificadas, ~5 mil triângulos).
+Usados em melhorias/pombos.js.

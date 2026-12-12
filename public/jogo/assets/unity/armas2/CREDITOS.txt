@@ -1,0 +1,23 @@
+Armas novas (melhorias/armas2.js + melhorias/fpsreal.js) — vindas do projeto da Unity (OpenWorldGame), otimizadas para o
+navegador (texturas 1024 px webp, Draco; a M4 foi convertida do FBX no Blender 4.5, sem os mapas normais que faltavam).
+A arma que aparece na mão em 3ª pessoa é tirada destes mesmos arquivos (só as peças da arma).
+
+Modelos (Sketchfab, licença CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/):
+- fp_m4.glb — "M4 FPS Weapon Animations Pack V1" por BarcodeGames
+  (sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef)
+- fp_scorpion.glb — "Scorpion | First Person Animations" (2026 remake) por 1Matzh (sketchfab.com/1Matzh);
+  inclui "CZ Scorpion Evo3 A1" por AlexFinsher e "Division Agent (Rigged)" por Blue-Spirit
+- fp_revolver.glb (Revólver Magnum) — "revolver animated" por DJMaesen (bumstrum) — sketchfab.com/bumstrum
+- fp_50cal.glb (Calibre .50), fp_carbine.glb (carabina), fp_faca.glb (faca), fp_dual.glb (SMGs duplas) — animações em
+  1ª pessoa por DJMaesen (bumstrum) — sketchfab.com/bumstrum
+
+Sons (domínio público, CC0):
+- m4_a.mp3, m4_b.mp3, m4_longe_a.mp3 — recortados da gravação de AR-15 da "The Free Firearm Sound Library"
+  (Ben Jaszczak et al., OpenGameArt) — também usados, mais graves, na carabina
+- magnum.mp3 — ".357 Magnum Revolver Gunshot" (Freesound)
+- (assets/sons/unity/50cal.mp3, já existente) — "50 Cal MG" (Freesound): Calibre .50 e metralhadora do barco
+  Autores do Freesound listados no projeto da Unity para estes sons: Shark_Anthony, qubodup, ShawnyBoy, pgi,
+  modusmogulus, SypherZent, GaussTheWizard.
+Scorpion e SMGs duplas usam o som antigo da submetralhadora; a faca usa o golpe do machado e o corte da katana.
+NÃO foram usadas as gravações sem origem documentada da pasta "ArmasReais" (pistola_*, smg_*, fuzil_*, escopeta_*, sniper_*).
+Não usados: fp_magnum.glb (teenjust500 — enquadramento quebrado no próprio projeto da Unity) e fp_sniper.glb.

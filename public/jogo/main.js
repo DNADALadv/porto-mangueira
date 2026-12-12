@@ -1,7 +1,7 @@
 // Porto Mangueira — Caos ao Vivo. Loop principal: junta cidade, jogador, pessoas, carros, polícia, itens e a live.
 import { dynamicResolution } from './engine.js';
 import { G, THREE, render, applyQuality, applyLook, applyVolumes, QUALITY, loadSounds, updateAmbience, initEngine, updateSky, updateEffects, rand, randInt, pick, clamp, sfx, setVolume, engineSound, makeLabel, short } from './engine.js';
-import { buildWorld, preloadWorld, randomSidewalkPoint, randomRoadPoint, freePointNear, HALF, terrainH } from './world.js';
+import { buildWorld, preloadWorld, randomSidewalkPoint, randomRoadPoint, freePointNear, HALF, terrainH, groundAt, collideCircle, WATER_Y } from './world.js';
 import { spawnActor, spawnChatGroup } from './actors.js';
 import { prepareCars } from './models.js';
 import { spawnHeli, makeHelipad } from './heli.js';
@@ -33,6 +33,9 @@ import './melhorias/aparencia.js'; /* [battle] roupas, salao e tatuagem */
 import './melhorias/lojas.js'; /* [battle] lanchonete, farmacia, roupas, salao, tatuagem, hospital, delegacia */
 import './melhorias/banco.js'; /* [battle] assalto ao banco */
 import './melhorias/fpsreal.js'; /* [battle] armas e braços reais em 1a pessoa */
+import './melhorias/armas2.js'; /* [armas2] armas novas da Unity: M4, Scorpion, Magnum, .50, carabina, faca, SMGs duplas */
+import './melhorias/barcoarma.js'; /* [armas2] metralhadora montada no barco */
+import './melhorias/sirene.js'; /* [armas2] sirene do jogador na viatura (H duas vezes) */
 import './melhorias/mansoes.js'; /* [battle] mansões no morro leste e carcaças de carro */
 import './melhorias/pedestres.js'; /* [battle] pedestres MakeHuman do jogo da Unity */
 import './melhorias/arvores.js'; // [battle] palmeiras e árvores reais perto da câmera (do jogo da Unity)
@@ -44,6 +47,20 @@ import './melhorias/corridas.js'; /* [battle] corridas de rua com fantasma do re
 import './melhorias/posto.js'; /* [battle] posto de gasolina da Unity */
 import './melhorias/bandidos.js'; /* [battle] bandidos do morro (Bandit.cs da Unity) */
 import './melhorias/caixas.js'; /* [battle] caixas eletronicos que explodem */
+import './melhorias/pausa.js'; /* [battle] menu de pausa com abas (Jogo/Controles/Configuracoes/Creditos) */
+import './melhorias/revistar.js'; /* [battle] E no corpo de policial/gangue/bandido: revistar (LootableBody.cs) */
+import './melhorias/pontos.js'; /* [battle] pontos de municao e kit medico que reaparecem (PickupPoint.cs) */
+import './melhorias/kitlugares.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/ilhas.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/novohorizonte.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/jardimcerrado.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/praca.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/bombeiros.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/rodoviaria.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/mato.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/pombos.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/feras.js'; /* [mundo] lugares e bichos da Unity */
+import './melhorias/barbudo.js'; /* [mundo] lugares e bichos da Unity */
 import './melhorias/leve.js';    // [battle] desempenho: árvores/pedras longe não desenham, sem sombra delas no baixo/médio  // [battle] menu de heróis (U), dragões, dragão de montaria, domar e montar animais // [battle] atropelar/bater no amigo, carona (G), mesmo céu, voz (I)   // [battle] estrada da serra, vila, bichos de verdade // [melhorias] física, sangue, fumaça, armas, Olho de Falcão, som e visual
 import './melhorias/celular.js'; // [celular] controles de toque (liga sozinho no celular; ?celular=1 força no PC)
 import { initOnline, updateOnline } from './mp.js';
@@ -232,22 +249,73 @@ G.chatBubble = (name, text) => {
 };
 
 // ---------- morte e chefão ----------
+// [battle] ao morrer o jogador escolhe: hospital (grátis) ou voltar onde morreu (pagando). Em todo caso perde 10% do
+// dinheiro (como antes). Sem escolha em 15 s (live sem ninguém no teclado) vai para o hospital. Teclas 1/2, clique ou toque.
+const RENASCER_AUTO = 15;
+let renascer = null; // { onde, custo, perda, pronto, fim, timer }
+function pontoSeguro(o) { // chão firme, fora d'água e de paredes, 3-25 m de onde morreu
+  for (let k = 0; k < 60; k++) {
+    const a = rand(0, Math.PI * 2), d = 3 + k * 0.4, q = { x: o.x + Math.cos(a) * d, z: o.z + Math.sin(a) * d };
+    const y = groundAt(q.x, q.z, (o.y || 0) + 2);
+    if (WATER_Y - y > 0.35) continue; // mar/rio (mesma regra do player.js: a cidade fica em y=0, abaixo do WATER_Y, e é seca)
+    if (collideCircle({ x: q.x, z: q.z }, 1.1, y + 0.05, true)) continue;
+    q.y = y; return q;
+  }
+  return null;
+}
+function escolherRenascer(onde) {
+  const R = renascer; if (!R || !R.pronto) return;
+  if (onde === 'local' && (!R.onde || G.money - R.perda < R.custo)) { sfx.click(); return; }
+  renascer = null; clearInterval(R.timer);
+  document.getElementById('dead').classList.remove('show');
+  document.getElementById('deadChoice').classList.remove('show');
+  document.body.classList.remove('renascendo');
+  G.money = Math.max(0, G.money - R.perda); G.wanted = 0;
+  for (const a of G.actors) if (a.hostile && !a.K.boss) { a.dead = true; a.deadT = 100; }
+  G.leaveInterior?.(true);
+  if (onde === 'local') {
+    addMoney(-R.custo, 'voltar');
+    G.player.respawn(R.onde); G.player.pos.y = R.onde.y; // em cima do chão/telhado/píer onde caiu
+    announce('📍 DE VOLTA', `você voltou onde caiu (−R$ ${R.custo.toLocaleString('pt-BR')})`, '#25f4ee');
+  } else {
+    G.player.respawn(W.hospital);
+    announce('🏥 HOSPITAL', 'de volta ao jogo!', '#30d158');
+  }
+  if (G.started && !G.paused && !G.celular) document.querySelector('#game canvas')?.requestPointerLock?.();
+}
 G.onPlayerDeath = src => {
   if (src?.mpName) G.mp?.died(src.mpName);
   const who = src?.labelText || KIND_NAME[src?.kind] || (src?.T ? 'um carro' : 'a cidade');
   G.stats.deaths++;
+  closeWheel();
   document.getElementById('dead').classList.add('show');
   document.getElementById('deadBy').textContent = `derrubado por ${who}`;
   feed(`💀 O streamer foi derrubado por <b>${escapeHtmlMain(who)}</b>!`, 'sab'); // rótulo pode ter nome de espectador
+  // onde morreu: dentro de loja/casa = na porta; no carro/barco = onde o veículo está
+  const P = G.player, I = G.interior;
+  const o = I ? { x: I.door.x, z: I.door.z, y: 0 } : { x: P.pos.x, z: P.pos.z, y: P.pos.y };
+  const estrelas = Math.ceil(G.wanted - 0.001), perda = Math.floor(G.money * 0.1);
+  const custo = Math.min(3000, 200 + estrelas * 150 + Math.round((G.money - perda) * 0.03 / 10) * 10);
+  if (renascer) clearInterval(renascer.timer);
+  const R = renascer = { onde: pontoSeguro(o), custo, perda, pronto: false, fim: 0, timer: 0 };
   setTimeout(() => {
-    document.getElementById('dead').classList.remove('show');
-    G.money = Math.floor(G.money * 0.9); G.wanted = 0;
-    for (const a of G.actors) if (a.hostile && !a.K.boss) { a.dead = true; a.deadT = 100; }
-    G.leaveInterior?.(true);
-    G.player.respawn(W.hospital);
-    announce('🏥 HOSPITAL', 'de volta ao jogo!', '#30d158');
-  }, 4500);
+    if (renascer !== R) return;
+    R.pronto = true; R.fim = RENASCER_AUTO;
+    document.getElementById('dcPerda').textContent = perda > 0 ? `você perdeu R$ ${perda.toLocaleString('pt-BR')} (10%)` : '';
+    const bl = document.getElementById('dcLocal'), sem = G.money - perda < custo;
+    bl.disabled = !R.onde || sem;
+    document.getElementById('dcCusto').textContent = !R.onde ? 'lugar perigoso' : sem ? `R$ ${custo.toLocaleString('pt-BR')} • sem dinheiro` : `R$ ${custo.toLocaleString('pt-BR')}`;
+    document.getElementById('deadChoice').classList.add('show');
+    document.body.classList.add('renascendo');
+    if (document.pointerLockElement) document.exitPointerLock?.(); // mouse livre para clicar (não pausa: ver pointerlockchange)
+    const auto = document.getElementById('dcAuto');
+    const tic = () => { if (!G.paused) R.fim -= 0.25; auto.textContent = `hospital automático em ${Math.max(0, Math.ceil(R.fim))} s`; if (R.fim <= 0) escolherRenascer('hospital'); };
+    tic(); R.timer = setInterval(tic, 250);
+  }, 2200);
 };
+document.getElementById('dcHospital').onclick = () => escolherRenascer('hospital');
+document.getElementById('dcLocal').onclick = () => escolherRenascer('local');
+G.renascer = { escolher: escolherRenascer, estado: () => renascer && { ...renascer } }; // testes no console
 function escapeHtmlMain(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const KIND_NAME = { gangue: 'a gangue', policia: 'a polícia', zumbi: 'um zumbi', onca: 'uma onça', jacare: 'um jacaré', dino: 'o dinossauro', fantasma: 'um fantasma', esqueleto: 'um esqueleto', zumbi3d: 'um zumbi', alien: 'um alien', mortovivo: 'o GIGANTE', chefao: 'o CHEFÃO', civil: 'um pedestre' };
 G.onBossDown = b => { announce('🏆 CHEFÃO DERROTADO!', '+R$ 3.000', '#ffd60a'); feed('🏆 O streamer derrotou o <b>CHEFÃO</b>!', 'legend'); for (let i = 0; i < 4; i++) G.dropPickup(b.pos.x + rand(-4, 4), b.pos.z + rand(-4, 4), pick(['arma', 'dinheiro', 'vida']), 'chefão'); };
@@ -257,6 +325,13 @@ G.onKeyUp = code => { if (code === 'Tab') closeWheel(); };
 G.onKey = code => {
   if (G.shopOpen) return G.shopKey?.(code);
   if (G.mapOpen) { if (code === 'KeyM' || code === 'Escape' || code === 'KeyP') closeMap(); return; }
+  // [battle] escolha ao renascer: 1 = hospital, 2 = onde morreu (também clique/toque nos botões)
+  if (renascer?.pronto && !G.paused) {
+    if (code === 'Digit1' || code === 'Numpad1' || code === 'Enter') return escolherRenascer('hospital');
+    if (code === 'Digit2' || code === 'Numpad2') return escolherRenascer('local');
+  }
+  // [battle] menu de pausa: Q/E trocam de aba
+  if (G.paused && G.started && (code === 'KeyQ' || code === 'KeyE') && document.getElementById('pause').classList.contains('show')) return G.pausaAba?.(code === 'KeyE' ? 1 : -1);
   // pausado (menu de pausa/configurações): o mundo está parado — F entrava/saía do carro, Tab abria a roda, R recarregava...
   if (G.paused && G.started && !['KeyP', 'KeyO', 'KeyK', 'KeyH', 'KeyL'].includes(code)) return;
   if (code === 'KeyM') return toggleMap();
@@ -295,9 +370,9 @@ G.onKey = code => {
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.celular && G.started && !G.paused) pause(true); }); // [celular] app em segundo plano pausa
 function pause(on) {
   G.paused = on; document.getElementById('pause').classList.toggle('show', on && G.started);
-  if (on) { document.exitPointerLock?.(); engineSound(false); }
+  if (on) { closeWheel(); if (G.started) G.pausaAbrir?.(); document.exitPointerLock?.(); engineSound(false); } // [battle] roda de armas fecha (e solta a câmera lenta) ao pausar • abas começam em JOGO
 }
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && G.started && !G.paused && !G.shopOpen && !G.mapOpen) pause(true); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && G.started && !G.paused && !G.shopOpen && !G.mapOpen && !renascer) pause(true); }); // [battle] na escolha ao renascer o mouse fica solto sem pausar
 document.getElementById('play').onclick = start;
 try { const n = localStorage.getItem('pm_nome'); if (n) document.getElementById('mpName').value = n; } catch {}
 document.getElementById('mpName')?.addEventListener('keydown', e => e.stopPropagation());
@@ -321,7 +396,7 @@ function start() {
   if (!G.mp) initOnline(document.getElementById('mpName')?.value);
   G.started = true; G.paused = false;
   document.getElementById('title').classList.add('hide'); document.getElementById('pause').classList.remove('show');
-  document.querySelector('#game canvas').requestPointerLock?.(); setVolume(G.muted ? 0 : 0.5);
+  if (!renascer?.pronto) document.querySelector('#game canvas').requestPointerLock?.(); setVolume(G.muted ? 0 : 0.5); // [battle] escolhendo onde renascer: mouse fica solto
 }
 
 // ---------- loop ----------

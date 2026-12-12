@@ -111,6 +111,39 @@
   .controls { display: grid; grid-template-columns: auto auto; gap: 4px 22px; margin-top: 26px; font-size: 15px; color: #ccc; background: rgba(255,255,255,.06); padding: 14px 20px; border-radius: 14px; }
   .controls b { color: var(--gold); }
   #pause { background: rgba(0,0,0,.7); }
+  /* [battle] menu de pausa com abas */
+  #pause .pz { width: min(820px, 94vw); max-height: 92%; display: flex; flex-direction: column; align-items: center; background: rgba(14,14,22,.9); border: 1px solid #ffffff1c; border-radius: 18px; padding: 18px 24px 12px; box-shadow: 0 14px 50px #000; }
+  #pause .pz-logo { font-size: 52px; margin-bottom: 10px; }
+  .pz-tabs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-bottom: 14px; width: 100%; border-bottom: 1px solid #ffffff1c; padding-bottom: 10px; }
+  .pz-tab { pointer-events: auto; cursor: pointer; background: #2a2a3c; color: #fff; border: 0; border-radius: 10px; padding: 9px 16px; font: 800 14px 'Segoe UI', Arial; letter-spacing: 1px; touch-action: manipulation; }
+  .pz-tab.on { background: var(--pink); }
+  .pz-page { display: none; width: 100%; overflow-y: auto; flex: 1; min-height: 0; } .pz-page.on { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .pz-page .btn { touch-action: manipulation; }
+  .pz-stats { display: grid; grid-template-columns: repeat(4, auto); gap: 6px 22px; font-size: 15px; color: #ccc; background: rgba(255,255,255,.06); padding: 10px 18px; border-radius: 12px; text-align: center; } .pz-stats b { display: block; font-size: 22px; color: var(--gold); }
+  #mpLinkBox2 { max-width: 560px; font: 600 14px 'Segoe UI', Arial; color: #fff; text-align: center; line-height: 1.5; }
+  .pz-ctl { margin-top: 0 !important; font-size: 14px !important; }
+  .pz-rapidas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(560px, 100%); }
+  .pz-rapidas button { pointer-events: auto; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; align-items: center; background: #23233a; color: #fff; border: 1px solid #ffffff14; border-radius: 10px; padding: 11px 14px; font: 700 15px 'Segoe UI', Arial; touch-action: manipulation; } .pz-rapidas button b { color: var(--gold); }
+  .pz-cred { color: #aaa; font-size: 13px; line-height: 1.6; text-align: center; padding: 0 6px; }
+  .pz-dica { margin-top: 10px; font-size: 12px; color: #777; letter-spacing: 1px; }
+  body.toque .pz-dica { display: none; }
+  body.toque #pause .pz { padding: 10px 14px 8px; max-height: 96%; } body.toque #pause .pz-logo { font-size: 30px !important; margin-bottom: 4px; }
+  body.toque .pz-tab { padding: 8px 12px; font-size: 12px; } body.toque .pz-tabs { margin-bottom: 8px; padding-bottom: 6px; }
+  body.toque .pz-stats { font-size: 11px; padding: 6px 10px; } body.toque .pz-stats b { font-size: 16px; } body.toque .pz-rapidas button { font-size: 13px; padding: 9px 10px; }
+  /* [battle] escolha ao renascer */
+  #deadChoice { display: none; margin-top: 26px; flex-direction: column; align-items: center; gap: 10px; pointer-events: auto; }
+  #deadChoice.show { display: flex; animation: deadIn .4s; }
+  .dc-perda { font-size: 16px; color: #ffb3b3; font-weight: 700; }
+  .dc-btn { pointer-events: auto; cursor: pointer; display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; width: min(460px, 86vw); padding: 13px 18px; border-radius: 12px; border: 2px solid #ffffff30; background: rgba(0,0,0,.7); color: #fff; font: 700 15px 'Segoe UI', Arial; text-align: left; touch-action: manipulation; }
+  .dc-btn:hover, .dc-btn:focus-visible { border-color: #fff; background: rgba(40,40,40,.9); outline: none; }
+  .dc-btn b { font-size: 17px; letter-spacing: .5px; } .dc-btn span { color: #72e66e; font-weight: 900; } .dc-btn kbd { background: #eee; color: #111; border-radius: 4px; padding: 1px 7px; font-weight: 900; font-size: 13px; font-family: inherit; }
+  .dc-btn[disabled] { opacity: .4; cursor: not-allowed; } .dc-btn[disabled] span { color: #ff5c5c; }
+  .dc-auto { font-size: 13px; color: #aaa; }
+  body.renascendo #tqBotoes, body.renascendo #tqMaisBtn, body.renascendo #tqZona { display: none !important; }
+  body.toque .dc-btn kbd { display: none; } body.toque #deadChoice { margin-top: 10px; gap: 6px; } body.toque .dc-btn { padding: 10px 14px; } body.toque .dc-btn b { font-size: 14px; }
+  /* [battle] câmera lenta da roda de armas: escurece as bordas */
+  body.roda-lenta-on::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9; background: radial-gradient(ellipse at center, transparent 30%, rgba(0,12,40,.6)); animation: rodaIn .25s; }
+  @keyframes rodaIn { from { opacity: 0; } }
   #help { z-index: 31; background: rgba(0,0,0,.75); }
   .btn.ghost { background: rgba(255,255,255,.12); box-shadow: none; font-size: 18px; padding: 10px 28px; }
   #fps { right: 22px; bottom: 14px; font-weight: 900; color: #6bff8f; font-size: 16px; display: none; }
@@ -186,7 +219,13 @@
 <div class="hud" id="carHint">[F] entrar no carro</div>
 <div class="hud" id="boss"><div id="bossName">CHEFÃO</div><div class="bb"><div id="bossBar"></div></div></div>
 
-<div class="screen" id="dead"><div class="big">DERRUBADO</div><div id="deadBy"></div></div>
+<div class="screen" id="dead"><div class="big">DERRUBADO</div><div id="deadBy"></div>
+  <!-- [battle] escolha ao renascer (main.js): hospital grátis ou voltar onde morreu pagando -->
+  <div id="deadChoice"><div class="dc-perda" id="dcPerda"></div>
+    <button class="dc-btn" id="dcHospital"><b>🏥 VOLTAR NO HOSPITAL</b><span>grátis</span><kbd>1</kbd></button>
+    <button class="dc-btn" id="dcLocal"><b>📍 VOLTAR ONDE MORREU</b><span id="dcCusto">R$ 0</span><kbd>2</kbd></button>
+    <div class="dc-auto" id="dcAuto"></div></div>
+</div>
 
 <div id="mpList" style="position:fixed;top:232px;right:24px;z-index:6;font:600 13px 'Segoe UI',Arial;color:#fff;text-shadow:0 1px 3px #000;text-align:right;line-height:1.5;pointer-events:none"></div>
 <div class="screen show" id="title">
@@ -210,10 +249,27 @@
     <span><b>X</b> gancho (sobe nos prédios)</span><span><b>F</b> com o carro andando = pular • lancha no píer da praia</span>
     <span><b>G</b> sobe/desce do ônibus no ponto • online: carona no carro do amigo</span><span><b>Enter</b> mensagem para o amigo (online)</span><span>🎮 <b>Controle</b>: RT atira • LT mira • A pula • B carro • X recarrega • Y gancho • LB/RB armas</span>
   </div></details>
-    <details><summary>créditos</summary><div class="bb-cred">Posto de gasolina: "Old Gas Station" por CGMeller (CC BY 4.0, Sketchfab) • Céu HDRI: Greg Zaal e Jarod Guest (Poly Haven, CC0) • Granadas e katana (CC BY 4.0, Sketchfab): Firewarden3D, knik211, Andrewlxlxl99 • Peixes e tubarão (Sketchfab): BlueMesh, ffish.asia, GoldenZtuff, Carlos.Maciel, canyutsai1 • Fazenda (CC BY 4.0): grs, MAXDESIGN-3D, kenchoo • Rádio Brasil Livre FM: Bill Brasil, Zezinho Fernandes, Marcos Oliva, João Viola e Juliano (archive.org) • Sons: Freesound (CC0) • Armas em 1ª pessoa (CC BY 4.0, Sketchfab): pistola e AK-47 por DuqueCD7 • UZI por 1Matzh (arma de Gintoki1234, braços de Blue-Spirit) • escopeta e minigun por DJMaesen (bumstrum) • Mansões (CC BY 4.0, Sketchfab): "Modern luxury villa house building" por zigurat architecture studio • Carcaças (CC BY 4.0): vinrax e Rashad Ibrahimli • Pedestres e banhistas: MakeHuman (CC0) com roupas de Elvaerwyn, Mindfront, punkduck e 04saken (CC BY), MRT, culturalibre e MakeHuman (CC0) • Árvores (CC BY 4.0, Sketchfab): palmeiras por NextSpring • Tree GN por Node_Art • Realistic Game Tree por AcuiTStore • Barcos (CC BY 4.0, Sketchfab): Yacht por Sergei • Small Yacht por Miguelangelo Rosario • Military Boat por Airrock • Fast Assault Boat por michael-dg • Patrol Speed Boat por bartolt • Favela e casas (CC BY 4.0, Sketchfab): Favela brasileira 1 e 2 e Pack of old houses por iagoArt3D • Modular Slums por AlexFerrart3D • Casa Comum Brasileira por M4theus • Casa Brasileira por SnowziN2 • Colonial House por luahart • Carros especiais (CC BY 4.0, Sketchfab): Uno Mille por bruno_sales • Viatura Força Tática por duzzinvfx • F-150 Raptor e Viatura Raptor por Vehsource | VHS Mods • Caveirão por zeromeiacaraio • Mercedes Classe E por Peter_D • Lamborghini Centenario por SDC PERFORMANCE • Golf GTI, Jetta GLI, Tiguan e SLK 55 AMG por geyges (Sketchfab Free Standard) • Personagem "homem de preto" (Universal Base Characters) e animações (Universal Animation Library) por Quaternius (CC0) • Créditos: carro "Ferrari 458 Italia" por vicent091036 (CC-BY 4.0) • carros Fairheaven, Negotiator, Kiri, Riverside, Canyon Taxi, Shvan, Lightbody, LCT 3000 e Phoenix, e prédios Downtown, Brownstone, Industrial e Midcity por Daniel Zhabotinsky (Sketchfab, CC-BY 4.0) • moto Honda CB750 por Alex.Ka., AK-47 por billyjackman3d, 9A-91 por valterjherson1, Remington 870 por tris09, Kar98k por dsamuta, RPG-7 por javadbayat, rochedo "Rockcliff" por bumstrum (Sketchfab, CC-BY 4.0) • textura de rocha Poly Haven (CC0) • personagem Soldier (exemplos do three.js) • texturas e objetos Poly Haven (CC0) • tiros, recargas e machado: Pixabay (licença Pixabay) • robô, monstros e machado 3D: Pixabay • sons de cidade, motor e explosões: OpenGameArt (CC0)</div></details>
+    <details><summary>créditos</summary><div class="bb-cred">Lugares (CC BY 4.0, Sketchfab): CommonSpence (bombeiros), sherif shawky (rodoviária), kenchoo e xyina124 (pombos), nataliedesign (dragão-barbudo); mato: Poly Haven (CC0) • Armas extras (CC BY 4.0, Sketchfab): BarcodeGames, 1Matzh, AlexFinsher, Blue-Spirit, DJMaesen • Posto de gasolina: "Old Gas Station" por CGMeller (CC BY 4.0, Sketchfab) • Céu HDRI: Greg Zaal e Jarod Guest (Poly Haven, CC0) • Granadas e katana (CC BY 4.0, Sketchfab): Firewarden3D, knik211, Andrewlxlxl99 • Peixes e tubarão (Sketchfab): BlueMesh, ffish.asia, GoldenZtuff, Carlos.Maciel, canyutsai1 • Fazenda (CC BY 4.0): grs, MAXDESIGN-3D, kenchoo • Rádio Brasil Livre FM: Bill Brasil, Zezinho Fernandes, Marcos Oliva, João Viola e Juliano (archive.org) • Sons: Freesound (CC0) • Armas em 1ª pessoa (CC BY 4.0, Sketchfab): pistola e AK-47 por DuqueCD7 • UZI por 1Matzh (arma de Gintoki1234, braços de Blue-Spirit) • escopeta e minigun por DJMaesen (bumstrum) • Mansões (CC BY 4.0, Sketchfab): "Modern luxury villa house building" por zigurat architecture studio • Carcaças (CC BY 4.0): vinrax e Rashad Ibrahimli • Pedestres e banhistas: MakeHuman (CC0) com roupas de Elvaerwyn, Mindfront, punkduck e 04saken (CC BY), MRT, culturalibre e MakeHuman (CC0) • Árvores (CC BY 4.0, Sketchfab): palmeiras por NextSpring • Tree GN por Node_Art • Realistic Game Tree por AcuiTStore • Barcos (CC BY 4.0, Sketchfab): Yacht por Sergei • Small Yacht por Miguelangelo Rosario • Military Boat por Airrock • Fast Assault Boat por michael-dg • Patrol Speed Boat por bartolt • Favela e casas (CC BY 4.0, Sketchfab): Favela brasileira 1 e 2 e Pack of old houses por iagoArt3D • Modular Slums por AlexFerrart3D • Casa Comum Brasileira por M4theus • Casa Brasileira por SnowziN2 • Colonial House por luahart • Carros especiais (CC BY 4.0, Sketchfab): Uno Mille por bruno_sales • Viatura Força Tática por duzzinvfx • F-150 Raptor e Viatura Raptor por Vehsource | VHS Mods • Caveirão por zeromeiacaraio • Mercedes Classe E por Peter_D • Lamborghini Centenario por SDC PERFORMANCE • Golf GTI, Jetta GLI, Tiguan e SLK 55 AMG por geyges (Sketchfab Free Standard) • Personagem "homem de preto" (Universal Base Characters) e animações (Universal Animation Library) por Quaternius (CC0) • Créditos: carro "Ferrari 458 Italia" por vicent091036 (CC-BY 4.0) • carros Fairheaven, Negotiator, Kiri, Riverside, Canyon Taxi, Shvan, Lightbody, LCT 3000 e Phoenix, e prédios Downtown, Brownstone, Industrial e Midcity por Daniel Zhabotinsky (Sketchfab, CC-BY 4.0) • moto Honda CB750 por Alex.Ka., AK-47 por billyjackman3d, 9A-91 por valterjherson1, Remington 870 por tris09, Kar98k por dsamuta, RPG-7 por javadbayat, rochedo "Rockcliff" por bumstrum (Sketchfab, CC-BY 4.0) • textura de rocha Poly Haven (CC0) • personagem Soldier (exemplos do three.js) • texturas e objetos Poly Haven (CC0) • tiros, recargas e machado: Pixabay (licença Pixabay) • robô, monstros e machado 3D: Pixabay • sons de cidade, motor e explosões: OpenGameArt (CC0)</div></details>
   </div>
 </div>
-<div class="screen" id="pause"><div class="logo" style="font-size:60px">PAUSADO</div><br><button class="btn" id="resume">▶ CONTINUAR</button><br><button class="btn ghost" id="openSettings">⚙️ CONFIGURAÇÕES</button><br><button class="btn ghost" id="mpLinkBtn2" style="margin-top:10px">🌐 JOGAR COM AMIGO</button><div id="mpLinkBox2" style="margin:10px auto 0;max-width:560px;font:600 14px 'Segoe UI',Arial;color:#fff;text-align:center;line-height:1.5"></div></div>
+<!-- [battle] menu de pausa com abas (igual PauseMenu.cs da Unity): Jogo / Controles / Configurações / Créditos.
+     Lógica em melhorias/pausa.js; Q/E trocam de aba no teclado; no celular é só tocar. -->
+<div class="screen" id="pause"><div class="pz">
+  <div class="logo pz-logo">PAUSADO</div>
+  <div class="pz-tabs"><button class="pz-tab on" data-aba="jogo">JOGO</button><button class="pz-tab" data-aba="controles">CONTROLES</button><button class="pz-tab" data-aba="config">CONFIGURAÇÕES</button><button class="pz-tab" data-aba="creditos">CRÉDITOS</button></div>
+  <div class="pz-page on" data-aba="jogo">
+    <button class="btn" id="resume">▶ CONTINUAR</button>
+    <div class="pz-stats" id="pzStats"></div>
+    <button class="btn ghost" id="mpLinkBtn2">🌐 JOGAR COM AMIGO</button><div id="mpLinkBox2"></div>
+  </div>
+  <div class="pz-page" data-aba="controles"><div class="controls pz-ctl" id="pzControles"></div></div>
+  <div class="pz-page" data-aba="config">
+    <div class="pz-rapidas" id="pzRapidas"></div>
+    <button class="btn ghost" id="openSettings">⚙️ TODAS AS CONFIGURAÇÕES</button>
+  </div>
+  <div class="pz-page" data-aba="creditos"><div class="pz-cred" id="pzCreditos"></div></div>
+  <div class="pz-dica">P continua • Q / E trocam de aba</div>
+</div></div>
 <div class="screen" id="settings"></div>
 <div class="hud" id="fps"></div>
 <div class="screen" id="help" onclick="this.classList.remove('show')">

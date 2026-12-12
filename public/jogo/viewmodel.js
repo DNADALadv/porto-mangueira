@@ -329,6 +329,8 @@ const GUNS = {
 };
 GUNS.fuzil = GUNS.metralhadora;
 GUNS.flashbang = GUNS.granada;
+// [armas2] armas novas: até o modelo real (melhorias/fpsreal.js) terminar de baixar, usam a parecida feita à mão
+GUNS.m4 = GUNS.carabina = GUNS.metralhadora; GUNS.scorpion = GUNS.dual = GUNS.smg; GUNS.magnum = GUNS.pistola; GUNS.cal50 = GUNS.sniper; GUNS.faca = GUNS.katana;
 
 function build(id) {
   if (!VM.root) { VM.root = new THREE.Group(); VM.root.name = 'viewmodel'; G.camera.add(VM.root); if (!G.camera.parent) G.scene.add(G.camera); }
@@ -407,7 +409,7 @@ export function updateViewmodel(dt, P, moving, running) {
   VM.swayY += ((G.mouse.swayY || 0) * 0.00045 - VM.swayY) * Math.min(1, dt * 7); G.mouse.swayY = 0;
   const sx = clamp(VM.swayX, -0.025, 0.025) * (1 - VM.ads * 0.7), sy = clamp(VM.swayY, -0.025, 0.025) * (1 - VM.ads * 0.7);
   const rl = P.reloading > 0 ? clamp(1 - P.reloading / (W.reload || 1), 0, 1) : -1, rw = rl >= 0 ? Math.sin(rl * Math.PI) : 0;
-  VM.root.visible = !(ads && id === 'sniper' && VM.ads > 0.85); // na luneta a arma some (aparece a mira da luneta)
+  VM.root.visible = !(ads && (id === 'sniper' || W.luneta) && VM.ads > 0.85); // na luneta a arma some (aparece a mira da luneta) • [armas2] W.luneta
   // posição: quadril -> mira (linha de visada no centro da tela)
   _hip.set(...R.hip); _ads.set(0, -R.sightY, R.ads);
   g.position.lerpVectors(_hip, _ads, VM.ads);

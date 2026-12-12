@@ -1,0 +1,2 @@
+BUS-STATION — sherif shawky (Sketchfab), licença CC BY 4.0.
+Original: .../Sketchfab/Predios/rodoviaria.glb → abrigo.glb (texturas 512 webp, Draco). Usado em melhorias/rodoviaria.js.

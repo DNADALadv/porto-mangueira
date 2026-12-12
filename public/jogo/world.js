@@ -966,6 +966,8 @@ const SEM_MATA = [
   { x0: -HALF - 45, x1: -HALF - 5, z0: -55, z1: 0 },       // ferro-velho
   { x0: -HALF - 252, x1: -HALF - 152, z0: -408, z1: -322 }, // fazenda (melhorias/fazenda.js)
   { x0: -HALF - 160, x1: -HALF - 4, z0: -367, z1: -353 },   // estrada de terra da fazenda
+  { x0: -HALF - 92, x1: -HALF - 8, z0: 318, z1: 662 },      // Bairro Novo Horizonte (melhorias/novohorizonte.js)
+  { x0: -HALF - 302, x1: -HALF - 197, z0: -322, z1: -195 }, // Jardim Cerrado + açude (melhorias/jardimcerrado.js)
 ];
 export const semMata = (x, z, m = 0, pedra = false) => SEM_MATA.some(r => (pedra || !r.soPedra) && x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m);
 function scatterRocks(scene, W) {

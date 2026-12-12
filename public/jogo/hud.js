@@ -62,10 +62,17 @@ export function makeWeaponIcons() {
 const iconHtml = id => ICONS[id] ? `<img src="${ICONS[id]}">` : `<span class="emo">${WEAPONS[id]?.icon || '👊'}</span>`;
 
 // ---------- roda de armas (segurar Tab) ----------
-const wheel = { open: false, sel: null, ang: 0, mx: 0, my: 0 };
+// [battle] câmera lenta enquanto a roda está aberta (igual WeaponWheel.cs da Unity: 0,3 e nada se jogando online
+// com outra pessoa). Só liga se não houver outra câmera lenta (Olho de Falcão, morte...) e só desliga a própria.
+const RODA_LENTA = 0.3;
+const wheel = { open: false, sel: null, ang: 0, mx: 0, my: 0, lento: false };
 export function openWheel() {
-  if (wheel.open || !G.started || G.player.inCar?.heli || G.player.inCar?.T?.tank || G.player.dead) return;
-  wheel.open = true; wheel.mx = wheel.my = 0; wheel.sel = G.player.weapon; G.slowmo = 0.25;
+  if (wheel.open || !G.started || G.paused || G.player.inCar?.heli || G.player.inCar?.T?.tank || G.player.dead) return;
+  wheel.open = true; wheel.mx = wheel.my = 0; wheel.sel = G.player.weapon;
+  const online = (G.mp?.list?.() || []).length > 0;
+  wheel.lento = !online && (G.slowmo ?? 1) > 0.9;
+  if (wheel.lento) G.slowmo = RODA_LENTA;
+  document.body.classList.add('roda-lenta', ...(wheel.lento ? ['roda-lenta-on'] : []));
   const el = $('wheel'), P = G.player, n = WEAPON_ORDER.length;
   el.innerHTML = WEAPON_ORDER.map((id, i) => {
     const a = i / n * Math.PI * 2 - Math.PI / 2, x = Math.cos(a) * 190, y = Math.sin(a) * 190;
@@ -76,7 +83,10 @@ export function openWheel() {
   el.classList.add('show'); markWheel();
 }
 export function closeWheel() {
-  if (!wheel.open) return; wheel.open = false; G.slowmo = 1; $('wheel').classList.remove('show');
+  if (!wheel.open) return; wheel.open = false; $('wheel').classList.remove('show');
+  if (wheel.lento && G.slowmo === RODA_LENTA) G.slowmo = 1; wheel.lento = false;
+  document.body.classList.remove('roda-lenta', 'roda-lenta-on');
+  if (G.player.dead || G.paused) return; // morreu/pausou com a roda aberta: só fecha
   if (wheel.sel && wheel.sel !== G.player.weapon && (G.player.has(wheel.sel) || wheel.sel === 'soco')) G.player.equip(wheel.sel);
 }
 export function wheelMouse(dx, dy) {
