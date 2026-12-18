@@ -298,7 +298,7 @@ function balcao(tipo) {
       const ok = typeof G.aparencia?.abrir === 'function';
       return { help: ok ? `Aperte <kbd>E</kbd> para ${tipo === 'roupas' ? 'escolher roupas' : tipo === 'salao' ? 'cortar o cabelo' : 'fazer uma tatuagem'}.` : `<b>${T.nome}</b>: FECHADO no momento.`, act: () => { if (ok) G.aparencia.abrir(tipo); else { sfx.click(); announce('🚧 FECHADO', 'volte mais tarde', '#ff9f0a'); } } };
     }
-    return { help: `Aperte <kbd>E</kbd> para ${tipo === 'delegacia' ? 'falar com o escrivão' : tipo === 'hospital' ? 'falar com a recepção' : 'ver o cardápio'}.<br><small>Seu dinheiro: ${fmt(G.money)}</small>`, act: () => abrirPainel(tipo) };
+    return { help: `Aperte <kbd>E</kbd> para ${tipo === 'delegacia' ? 'falar com o escrivão' : tipo === 'hospital' ? 'falar com a recepção' : tipo === 'farmacia' ? 'ver os remédios' : 'ver o cardápio'}.<br><small>Seu dinheiro: ${fmt(G.money)}</small>`, act: () => abrirPainel(tipo) };
   };
 }
 for (const tipo of Object.keys(TIPOS)) {

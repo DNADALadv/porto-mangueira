@@ -25,7 +25,7 @@ function leve(m) {
 const _inv = new THREE.Matrix4(), _mm = new THREE.Matrix4(), cacheJunto = new Map();
 function juntar(c) {
   const u = c.model.userData;
-  const cont = new Set([u.body || c.model, ...(u.wheels || []), u.lod?.hi, u.lod?.lo, u.rider, u.turret].filter(Boolean));
+  const cont = new Set([u.body || c.model, ...(u.wheels || []), u.lod?.hi, u.lod?.lo, u.rider, u.turret].filter(n => n?.isObject3D)); // lod falso (só setter) não é nó
   c.model.updateMatrixWorld(true);
   for (const N of cont) {
     _inv.copy(N.matrixWorld).invert();

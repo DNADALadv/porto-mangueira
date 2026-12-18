@@ -40,7 +40,7 @@ const vol = () => (G.muted ? 0 : (G.settings?.volRadio ?? 0.7) * ((G.settings?.v
 let tag = null, tagT = 0;
 function mostrar(linha1, linha2, cor) {
   if (!tag) {
-    tag = document.createElement('div');
+    tag = document.createElement('div'); tag.id = 'radioTag';
     tag.style.cssText = 'position:fixed;top:22px;left:50%;transform:translateX(-50%);z-index:12;pointer-events:none;text-align:center;font:800 20px/1.25 "Segoe UI",Arial;letter-spacing:.22em;color:#fff;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .35s';
     document.body.appendChild(tag);
   }
@@ -244,7 +244,7 @@ function tick() {
   if (c !== carro) {
     carro = c;
     if (c) {
-      c.radio ??= ESTACOES[Math.floor(Math.random() * ESTACOES.length)].id;
+      { const op = G.settings?.radioAoVivo ? ESTACOES : ESTACOES.filter(e => e.livre); c.radio ??= op[Math.floor(Math.random() * op.length)].id; } // [hud] carro novo começa numa estação livre (sem direitos autorais na live)
       sintonizar(c.radio === 'off' ? null : ESTACOES.find(e => e.id === c.radio));
       if (!dicaDada) { dicaDada = true; setTimeout(() => G.feed?.('📻 <b>T</b> troca a estação de rádio', 'help'), 1500); }
     } else { parar(); atual = null; }

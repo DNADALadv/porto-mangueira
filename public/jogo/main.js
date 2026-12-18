@@ -78,6 +78,7 @@ await prepareCars();
 const SRV = new URLSearchParams(location.search).get('servidor'); // outro servidor online: a semente vem dele
 const seedUrl = SRV ? SRV.replace(/^ws/, 'http').replace(/\/ws\/?$/, '') + '/api/mp/seed' : '/api/mp/seed';
 const seedInfo = await fetch(seedUrl).then(r => r.json()).catch(() => null);
+G.seedMundo = seedInfo?.seed; import('./melhorias/terreno.js').catch(e => console.warn('terreno infinito desligado:', e)); // [terreno] dinâmico: ele espera o mundo existir
 if (seedInfo?.seed != null) {
   let a = seedInfo.seed >>> 0; const orig = Math.random;
   Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -208,7 +209,7 @@ function populate() {
   // polícia conforme as estrelas
   const stars = Math.ceil(G.wanted - 0.001);
   const cops = G.actors.filter(a => a.kind === 'policia' && !a.dead).length;
-  if (cops < stars * 2 && G.t > (G._copT || 0)) { G._copT = G.t + 1.2; const q = freePointNear(p, 40, 70); if (!G.noCampoDeVisao(q.x, q.z)) spawnActor('policia', q.x, q.z); } // [battle] 1 por vez (antes até 10 no mesmo quadro = travada) • fora da vista
+  if (cops < Math.min(stars * 2, 8) && G.actors.filter(a => a.kind === 'policia' && !a.dead).length + G.cars.filter(c => c.chase && !c.wreck).length < 12 && G.t > (G._copT || 0)) { G._copT = G.t + 1.2; const q = freePointNear(p, 40, 70); if (!G.noCampoDeVisao(q.x, q.z)) spawnActor('policia', q.x, q.z); } // [battle] 1 por vez (antes até 10 no mesmo quadro = travada) • fora da vista
   const pcars = G.cars.filter(c => c.chase && !c.wreck).length;
   if (G.t > (G._pcarT || 0)) for (let i = pcars; i < Math.max(0, stars - 1) && i < pcars + 1; i++) {
     G._pcarT = G.t + 4;
@@ -289,8 +290,9 @@ G.onPlayerDeath = src => {
   G.stats.deaths++;
   closeWheel();
   document.getElementById('dead').classList.add('show');
-  document.getElementById('deadBy').textContent = `derrubado por ${who}`;
-  feed(`💀 O streamer foi derrubado por <b>${escapeHtmlMain(who)}</b>!`, 'sab'); // rótulo pode ter nome de espectador
+  const por = /^a /.test(who) ? ['pela', who.slice(2)] : /^o /.test(who) ? ['pelo', who.slice(2)] : ['por', who]; // [hud] "pela gangue", não "por a gangue"
+  document.getElementById('deadBy').textContent = `derrubado ${por[0]} ${por[1]}`;
+  feed(`💀 O streamer foi derrubado ${por[0]} <b>${escapeHtmlMain(por[1])}</b>!`, 'sab'); // rótulo pode ter nome de espectador
   // onde morreu: dentro de loja/casa = na porta; no carro/barco = onde o veículo está
   const P = G.player, I = G.interior;
   const o = I ? { x: I.door.x, z: I.door.z, y: 0 } : { x: P.pos.x, z: P.pos.z, y: P.pos.y };
@@ -322,7 +324,19 @@ G.onBossDown = b => { announce('🏆 CHEFÃO DERROTADO!', '+R$ 3.000', '#ffd60a'
 
 // ---------- teclas ----------
 G.onKeyUp = code => { if (code === 'Tab') closeWheel(); };
+const cfgAberta = () => document.getElementById('settings').classList.contains('show');
 G.onKey = code => {
+  // [hud] tela inicial: só som, ajuda e configurações (antes C/N/Y/L/P mexiam no jogo por trás do menu)
+  if (!G.started) {
+    if (cfgAberta()) { if (code === 'Escape' || code === 'KeyO') G.closeSettings(); return; }
+    if (code === 'KeyO') return openSettings();
+    if (code === 'KeyK') return setVolume(G.muted ? 1 : 0);
+    if (code === 'KeyH' || (code === 'Escape' && document.getElementById('help').classList.contains('show'))) document.getElementById('help').classList.toggle('show');
+    return;
+  }
+  // [hud] configurações abertas: ESC, O ou P fecham e voltam ao jogo (antes P despausava com o menu ainda na tela)
+  if (cfgAberta()) { if (code === 'Escape' || code === 'KeyO' || code === 'KeyP') G.closeSettings(); else if (code === 'KeyK') setVolume(G.muted ? 1 : 0); return; }
+  if (code === 'Escape' && document.getElementById('help').classList.contains('show')) { document.getElementById('help').classList.remove('show'); return; }
   if (G.shopOpen) return G.shopKey?.(code);
   if (G.mapOpen) { if (code === 'KeyM' || code === 'Escape' || code === 'KeyP') closeMap(); return; }
   // [battle] escolha ao renascer: 1 = hospital, 2 = onde morreu (também clique/toque nos botões)
@@ -333,6 +347,7 @@ G.onKey = code => {
   // [battle] menu de pausa: Q/E trocam de aba
   if (G.paused && G.started && (code === 'KeyQ' || code === 'KeyE') && document.getElementById('pause').classList.contains('show')) return G.pausaAba?.(code === 'KeyE' ? 1 : -1);
   // pausado (menu de pausa/configurações): o mundo está parado — F entrava/saía do carro, Tab abria a roda, R recarregava...
+  if (G.paused && code === 'Escape' && document.getElementById('pause').classList.contains('show')) return start(); // [hud] ESC no menu de pausa continua
   if (G.paused && G.started && !['KeyP', 'KeyO', 'KeyK', 'KeyH', 'KeyL'].includes(code)) return;
   if (code === 'KeyM') return toggleMap();
   if (code === 'KeyE' && G.useDoor?.()) return;
@@ -343,11 +358,11 @@ G.onKey = code => {
   if (code === 'KeyR') G.player.reload();
   if (code === 'KeyC') { G.fp = !G.fp; G.camPitch = G.fp ? 0 : 0.25; announce(G.fp ? '👁️ PRIMEIRA PESSOA' : '🎥 TERCEIRA PESSOA', 'tecla C troca a câmera', '#fff'); }
   if (/^Digit[1-9]$/.test(code)) G.player.selectSlot(Number(code.slice(5)) - 1);
-  if (code === 'KeyL') document.getElementById('legend').classList.toggle('hide');
+  if (code === 'KeyL') { const m = G.legenda.ciclo(); announce('🎁 TABELA DE PRESENTES: ' + G.legenda.nome(), m === 'oculta' ? 'L mostra de novo' : 'L troca: completa • compacta • escondida', '#ffd60a'); }
   if (code === 'KeyH') { if (G.player?.inCar && !G.player.inCar.heli) G.buzina?.(G.player.inCar); else document.getElementById('help').classList.toggle('show'); }
   if (code === 'KeyK') { setVolume(G.muted ? 1 : 0); announce(G.muted ? '🔇 SOM DESLIGADO' : '🔊 SOM LIGADO', '', '#fff'); }
   if (code === 'KeyO' && G.started) openSettings();
-  if (code === 'KeyP') pause(!G.paused);
+  if (code === 'KeyP') { if (G.paused) start(); else pause(true); } // [hud] P de novo volta ao jogo já com o mouse travado
   if (code === 'KeyN') { // hora fixa nas configurações seria reposta na hora: passa para o ciclo antes de avançar
     if (G.settings.hora !== 'ciclo') { G.settings.hora = 'ciclo'; import('./settings.js').then(m => m.saveSettings()); }
     G.dayTime = (G.dayTime + 0.25) % 1;
@@ -372,7 +387,7 @@ function pause(on) {
   G.paused = on; document.getElementById('pause').classList.toggle('show', on && G.started);
   if (on) { closeWheel(); if (G.started) G.pausaAbrir?.(); document.exitPointerLock?.(); engineSound(false); } // [battle] roda de armas fecha (e solta a câmera lenta) ao pausar • abas começam em JOGO
 }
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && G.started && !G.paused && !G.shopOpen && !G.mapOpen && !renascer) pause(true); }); // [battle] na escolha ao renascer o mouse fica solto sem pausar
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && G.started && !G.paused && !G.shopOpen && !G.mapOpen && !G.chatOpen && !renascer) pause(true); }); // [battle] na escolha ao renascer o mouse fica solto sem pausar
 document.getElementById('play').onclick = start;
 try { const n = localStorage.getItem('pm_nome'); if (n) document.getElementById('mpName').value = n; } catch {}
 document.getElementById('mpName')?.addEventListener('keydown', e => e.stopPropagation());
@@ -455,7 +470,7 @@ function loopQuadro(now) {
     if ((popT -= dt) <= 0) { popT = 0.25; populate(); }
     G.nearCar = !G.player.inCar && !G.interior && nearestCar(G.player.pos, 2.8);
     const door = G.nearDoor?.();
-    showHelp(door ? door.help : G.player.inCar?.heli ? '🚁 <kbd>Espaço</kbd> sobe • <kbd>Shift</kbd> desce • <kbd>W</kbd>/<kbd>S</kbd> frente/trás • <kbd>A</kbd>/<kbd>D</kbd> gira • <kbd>F</kbd> sai' : G.nearCar ? (G.nearCar.heli ? 'Aperte <kbd>F</kbd> para pilotar o <b>helicóptero</b>.' : 'Aperte <kbd>F</kbd> para entrar no veículo.') : G.player.inCar && Math.abs(G.player.inCar.speed) < 2 && !G.tipCar ? 'Aperte <kbd>F</kbd> para sair • <kbd>C</kbd> câmera interna' : '');
+    showHelp(G.shopOpen ? '' : door ? door.help : G.player.inCar?.heli ? '🚁 <kbd>Espaço</kbd> sobe • <kbd>Shift</kbd> desce • <kbd>W</kbd>/<kbd>S</kbd> frente/trás • <kbd>A</kbd>/<kbd>D</kbd> gira • <kbd>F</kbd> sai' : G.nearCar ? (G.nearCar.heli ? 'Aperte <kbd>F</kbd> para pilotar o <b>helicóptero</b>.' : 'Aperte <kbd>F</kbd> para entrar no veículo.') : G.player.inCar && Math.abs(G.player.inCar.speed) < 2 && !G.tipCar ? 'Aperte <kbd>F</kbd> para sair • <kbd>C</kbd> câmera interna' : '');
     // chuva
     updateRain(dt);
     updateHud(dt);

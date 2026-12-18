@@ -53,7 +53,10 @@ function malhaIlha(I, root) {
   g.setIndex(idx); g.computeVertexNormals();
   // normais para cima (a ordem dos triângulos depende do sentido do anel)
   if (g.attributes.normal.getY(0) < 0) { const ix = g.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } g.computeVertexNormals(); }
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: TEX.grao(), roughness: 1 }));
+  // [mundo] mesmo material do terreno do continente (grama/areia com textura de verdade, relevo fino): antes era um verde
+  // chapado com pontinhos que destoava da praia em frente. Sem o terreno (falhou ao carregar), volta ao material simples.
+  const tm = G.world?.terrain?.material;
+  const m = new THREE.Mesh(g, tm?.vertexColors ? tm : new THREE.MeshStandardMaterial({ vertexColors: true, map: TEX.grao(), roughness: 1 }));
   m.receiveShadow = true; m.name = 'ilha_' + I.id; root.add(m);
 }
 // degraus andáveis: para cada altura, 3 retângulos (cruz + quadrado) dentro do círculo daquela altura
@@ -331,14 +334,17 @@ function montar() {
   for (const I of ILHAS) {
     const root = new THREE.Group(); root.name = 'ilha_' + I.id; raiz.add(root); I.root = root;
     const kit = new Kit();
-    malhaIlha(I, root); plataformas(I);
+    // [desempenho] o chão da ilha aparece de longe (1,5 km); casas, cais e enfeites só até 900 m (antes, do Centro da cidade,
+    // as 3 ilhas inteiras eram desenhadas: ~45 desenhos e ~90 mil triângulos quase apagados pela névoa)
+    const chao = new THREE.Group(); chao.name = 'ilha_chao_' + I.id; raiz.add(chao); porDistancia(chao, I.x, I.z, 1500);
+    malhaIlha(I, chao); plataformas(I);
     const C = cais(I, kit); I.ponta = C.ponta;
     if (I.id === 'mansoes') ilhaMansoes(I, root, kit);
     else if (I.id === 'farol') ilhaFarol(I, root, kit);
     else ilhaPescadores(I, root, kit);
     kit.build(root);
     const lbl = makeLabel('🏝️ ' + I.nome, '#ffffff', 'rgba(10,60,90,.8)', 2.4); lbl.position.set(I.x, I.h + (I.id === 'farol' ? 36 : 22), I.z); root.add(lbl);
-    porDistancia(root, I.x, I.z, 1500);
+    porDistancia(root, I.x, I.z, 900);
   }
   // palmeiras de todas as ilhas: 2 desenhos
   if (PALMEIRAS.length) {
@@ -352,6 +358,12 @@ function montar() {
   }
   // lancha no píer da vila (para voltar quem chegou de helicóptero ou nadando)
   try { const I = ILHAS[2], [px, pz] = I.ponta, a = I.cais, ox = Math.cos(a + Math.PI / 2) * 5, oz = Math.sin(a + Math.PI / 2) * 5; lancha = new Boat(px + ox, pz + oz, Math.atan2(Math.cos(a), Math.sin(a)), 0x1f5fd8); lancha.especial = true; G.cars.push(lancha); } catch (e) { console.warn('[ilhas] lancha', e); }
+  // [mundo] chão exato da ilha (a malha desenhada), além dos degraus: sem cantos onde o jogador afundava na grama
+  (G.world.alturaExtra ||= []).push((x, z) => {
+    if (z < HALF + 150) return -Infinity;
+    for (const I of ILHAS) { const dx = x - I.x, dz = z - I.z; if (Math.abs(dx) > I.R * 1.1 || Math.abs(dz) > I.R * 1.1) continue; const f = Math.hypot(dx, dz) / raioIlha(I, Math.atan2(dz, dx)); if (f <= 1) return perfil(I, f); }
+    return -Infinity;
+  });
   avisarMontado(raiz);
   mansoesReais(ILHAS[0], ILHAS[0].root).catch(e => console.warn('[ilhas] mansões', e));
   console.log('[ilhas] 3 ilhas montadas •', G.world.platforms.filter(p => p.ilha).length, 'plataformas •', PALMEIRAS.length, 'palmeiras');

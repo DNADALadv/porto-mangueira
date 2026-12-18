@@ -53,6 +53,28 @@ function raySphere(o, d, c, r) {
   if (h < 0) return Infinity; const t = -b - Math.sqrt(h); return t > 0 ? t : Infinity;
 }
 
+// [combate] gente = cápsula em pé (pé até o alto da cabeça); antes era uma esfera de quase 2 m de diâmetro no quadril:
+// tiro passando 90 cm ao lado contava, e a esfera do corpo "engolia" a da cabeça (tiro na cabeça de frente quase nunca valia)
+function rayCapsule(o, d, x, y0, y1, z, r) {
+  const px = o.x - x, pz = o.z - z, hh = d.x * d.x + d.z * d.z;
+  if (hh < 1e-8) { if (px * px + pz * pz > r * r || Math.abs(d.y) < 1e-6) return Infinity; const t = ((d.y < 0 ? y1 : y0) - o.y) / d.y; return t > 0 ? t : Infinity; }
+  const tc = -(px * d.x + pz * d.z) / hh, cx = px + tc * d.x, cz = pz + tc * d.z, h2 = cx * cx + cz * cz;
+  if (h2 > r * r) return Infinity;
+  const half = Math.sqrt((r * r - h2) / hh), tin = tc - half, tout = tc + half;
+  if (tout <= 0) return Infinity;
+  // parte do trecho dentro do cilindro que fica entre o pé e a cabeça
+  let a0 = Math.max(tin, 0), a1 = tout;
+  if (Math.abs(d.y) > 1e-6) { let s0 = (y0 - o.y) / d.y, s1 = (y1 - o.y) / d.y; if (s0 > s1) { const k = s0; s0 = s1; s1 = k; } a0 = Math.max(a0, s0); a1 = Math.min(a1, s1); }
+  else if (o.y < y0 || o.y > y1) return Infinity;
+  return a0 <= a1 && a1 > 0 ? Math.max(a0, 1e-3) : Infinity;
+}
+// distância até acertar o ator (Infinity = errou) — usada pelo tiro e pela mira do jogador (player.aimPoint)
+export function rayActor(o, d, a) {
+  const sc = a.K.scale || 1;
+  if (a.model?.biped) { const sy = sc * (a.model.root?.scale?.y || 1), y = a.pos.y || 0; return rayCapsule(o, d, a.pos.x, y + 0.05, y + a.model.height * sy, a.pos.z, (a.radius + 0.1) * Math.max(1, sc * 0.8)); }
+  return raySphere(o, d, tmp.set(a.pos.x, (a.pos.y || 0) + a.model.height * 0.5 * sc, a.pos.z), (a.radius + 0.35) * Math.max(1, sc * 0.8));
+}
+
 // dispara uma arma; shooter = G.player ou um Actor
 export function shoot(shooter, origin, dir, weaponId) {
   const W = WEAPONS[weaponId]; if (!W) return;
@@ -86,15 +108,15 @@ export function shoot(shooter, origin, dir, weaponId) {
     G.projectiles.push({ m, pos: origin.clone(), vel: dir.clone().multiplyScalar(W.speed || 60), owner: shooter, W, life: 4 });
     return;
   }
+  const s = isPlayer && W._tiro != null ? W._tiro : (W.spread || 0); if (isPlayer) W._tiro = null; // [combate] espalhamento só deste tiro (armas.js)
   for (let p = 0; p < (W.pellets || 1); p++) {
-    const d = dir.clone(); const s = W.spread || 0;
+    const d = dir.clone();
     d.x += rand(-s, s); d.y += rand(-s, s) * 0.6; d.z += rand(-s, s); d.normalize();
     let best = rayBlock(origin, d, W.range), hitObj = null; const hitB = RAY_HIT.b;
     if (d.y < 0) { const tg = (terrainH(origin.x, origin.z) - origin.y) / d.y; if (tg > 0 && tg < best) best = tg; } /* chão no terreno de onde saiu o tiro (antes y=0 fixo) */
     for (const a of G.actors) {
       if (a === shooter || a.dead) continue;
-      const sc = a.K.scale || 1;
-      const t = raySphere(origin, d, tmp.set(a.pos.x, (a.pos.y || 0) + a.model.height * 0.5 * sc, a.pos.z), (a.radius + 0.35) * (a.model.biped ? 1.2 : 1) * Math.max(1, sc * 0.8)); /* altura relativa ao pé (morro/telhado) */
+      const t = rayActor(origin, d, a); /* altura relativa ao pé (morro/telhado) */
       if (t < best) { best = t; hitObj = a; }
     }
     for (const c of G.cars) {
@@ -117,7 +139,7 @@ export function shoot(shooter, origin, dir, weaponId) {
     let head = false;
     if (hitObj && hitObj.K && hitObj.model?.biped) {
       const sc = (hitObj.K.scale || 1) * (hitObj.model.root?.scale?.y || 1), hy = (hitObj.pos.y || 0) + hitObj.model.height * sc * 0.9;
-      head = raySphere(origin, d, tmp.set(hitObj.pos.x, hy, hitObj.pos.z), 0.3 * sc) < best + 0.6;
+      head = raySphere(origin, d, tmp.set(hitObj.pos.x, hy, hitObj.pos.z), 0.27 * sc) < best + (hitObj.radius + 0.1) * 2;
     }
     // [melhorias] dano cai com a distância (como no CS) e multiplica na cabeça
     const falloff = W.rocket || W.melee ? 1 : Math.max(0.6, 1 - Math.pow(Math.min(best, W.range) / W.range, 2) * 0.4);
@@ -128,7 +150,7 @@ export function shoot(shooter, origin, dir, weaponId) {
     if (isPlayer || Math.random() < 0.6) tracer(origin.clone().addScaledVector(d, 0.6), end);
     if (hitObj?.peer) { G.mp.hit(hitObj.peer, W.dmg * 0.55, weaponId); sfx.hit(); G.onHitMarker?.(); sparks(end, 0xff4040, 4); }
     else if (hitObj) {
-      if (hitObj === G.player) G.player.damage(W.dmg * 0.55, shooter);
+      if (hitObj === G.player) G.player.damage(W.dmg * (W.rate < 0.13 ? 0.4 : 0.55), shooter); // [combate] NPC com arma automática atira em rajada: cada bala dói menos
       else { hitObj.damage(hitObj.K ? dmg : W.dmg * falloff, shooter); if (isPlayer) { sfx.hit(); G.onHitMarker?.(); } }
       if (hitObj.T) sparks(end, 0xffe08a, 5);
     } else if (best < W.range) { sparks(end, 0xcccccc, 3); if (hitB?.shop && end.y < 4 && end.y > 0.4) G.shatter?.(end, d); }
@@ -139,7 +161,8 @@ export function shoot(shooter, origin, dir, weaponId) {
 export function explode(pos, radius, dmg, source) {
   explosionFx(pos, clamp(radius / 7, 0.8, 2));
   const dp = Math.hypot(pos.x - G.player.pos.x, pos.z - G.player.pos.z);
-  sfx.boom(1, pos);
+  G._explosaoDireta = true; try { sfx.boom(1, pos); } finally { G._explosaoDireta = false; } // [fisica] o evento 'blast' sai marcado com direto: true
+  G.destruicao?.explosao(pos, radius * 0.4); G.fisica?.explosao(pos, 1, radius * 1.5); // [fisica] raio real da arma (quem escuta 'blast' deve ignorar b.direto)
   G.shake = Math.max(G.shake, clamp(1.6 - dp / 40, 0, 1.4));
   for (const a of G.actors) {
     if (a.dead) continue; const d = Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z);
@@ -178,7 +201,8 @@ export function updateProjectiles(dt) {
     const stepLen = p.vel.length() * dt, dir = p.vel.clone().normalize();
     let hit = rayBlock(p.pos, dir, stepLen) < stepLen || p.pos.y < terrainH(p.pos.x, p.pos.z) + 0.2 || p.life <= 0; /* explode no terreno (morro), não só em y=0 */
     if (!hit) for (const a of G.actors) if (!a.dead && a !== p.owner && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) < a.radius + 0.6 && p.pos.y < (a.pos.y || 0) + a.model.height * (a.K.scale || 1) + 0.5 && p.pos.y > (a.pos.y || 0) - 0.5) { hit = true; break; }
-    if (!hit) for (const c of G.cars) if (!c.falling && c !== G.player.inCar && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < c.radius * 0.8 && p.pos.y < (c.pos.y || 0) + 2.5 && p.pos.y > (c.pos.y || 0) - 0.5) { hit = true; break; }
+    if (!hit) for (const c of G.cars) if (!c.falling && !(c === G.player.inCar && p.owner === G.player) && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < c.radius * 0.8 && p.pos.y < (c.pos.y || 0) + 2.5 && p.pos.y > (c.pos.y || 0) - 0.5) { hit = true; break; }
+    if (!hit && p.owner !== G.player && !G.player.inCar && !G.player.dead) { const P = G.player; if (Math.hypot(P.pos.x - p.pos.x, P.pos.z - p.pos.z) < 0.9 && p.pos.y > P.pos.y - 0.3 && p.pos.y < P.pos.y + 2.1) hit = true; } // [combate] foguete de NPC acerta o jogador a pé (antes passava direto)
     if (hit) { explode(p.pos.clone(), p.W.radius, p.W.dmg, p.owner); G.scene.remove(p.m); G.projectiles.splice(i, 1); continue; }
     p.pos.addScaledVector(p.vel, dt); p.vel.y -= 2 * dt;
     p.m.position.copy(p.pos);

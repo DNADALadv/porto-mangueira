@@ -31,6 +31,15 @@ const PATTERNS = {
   escopeta: { up: [0.03], side: () => 0 },
   sniper: { up: [0.05], side: () => 0 },
 };
+// [combate] armas novas (antes atiravam sem recuo nenhum): cada uma parecida com a "prima"
+PATTERNS.m4 = { up: [0.008, 0.01, 0.011, 0.011, 0.01, 0.008, 0.006, 0.004, 0.003], side: n => (n < 8 ? -0.0012 * n : Math.sin((n - 8) * 0.6) * 0.02) };
+PATTERNS.scorpion = { up: [0.005, 0.006, 0.007, 0.007, 0.006, 0.004, 0.003], side: n => (n < 6 ? 0.001 * n : Math.sin((n - 6) * 0.8) * 0.014) };
+PATTERNS.dual = { up: [0.004, 0.005, 0.005, 0.004, 0.003], side: () => rnd(-0.008, 0.008) };
+PATTERNS.magnum = { up: [0.03, 0.034], side: () => rnd(-0.006, 0.006) };
+PATTERNS.carabina = { up: [0.018, 0.02], side: () => rnd(-0.003, 0.003) };
+PATTERNS.cal50 = { up: [0.07], side: () => 0 };
+const PRECISAS = new Set(['pistola', 'sniper', 'magnum', 'carabina', 'cal50']); // 1º tiro parado = certeiro
+const LUNETA = id => id === 'sniper' || !!WEAPONS[id]?.luneta;
 const RECOVER_MS = 260; // tempo sem atirar para a mira "zerar" de novo
 const S = { n: 0, last: 0, upAcc: 0, sideAcc: 0 };
 
@@ -48,14 +57,15 @@ G.applySpray = (player, dir, W, id) => {
   const now = performance.now();
   if (now - S.last > (W.rate * 1000 + RECOVER_MS)) { S.n = 0; S.upAcc = 0; S.sideAcc = 0; }
   S.last = now;
-  // precisão conforme o movimento: mexe no espalhamento da própria arma só para este disparo
-  if (W._base === undefined) W._base = W.spread || 0;
+  // precisão conforme o movimento: espalhamento SÓ deste disparo (W._tiro, lido e zerado pelo shoot()).
+  // [combate] antes mudava o W.spread da arma para sempre: a polícia herdava o "no-scope" ×6 ou a corrida do jogador
+  const base = W.spread || 0;
   const aiming = G.mouse.right, still = mv.speed < 0.8, run = mv.speed > 5;
   let k = mv.air ? 4 : run ? 2.2 : still ? (aiming ? 0.35 : 0.7) : 1.15;
-  if (S.n === 0 && still && (id === 'pistola' || id === 'sniper')) k = aiming ? 0 : 0.2; // primeiro tiro certeiro
-  if (id === 'sniper' && !aiming) k = Math.max(k, 6); // sniper sem mirar ("no-scope") é loteria
+  if (S.n === 0 && still && PRECISAS.has(id)) k = aiming ? 0 : 0.2; // primeiro tiro certeiro
+  if (LUNETA(id) && !aiming) k = Math.max(k, 6); // luneta sem mirar ("no-scope") é loteria
   if (id === 'escopeta') k = Math.min(k, 1.3);      // escopeta é escopeta
-  W.spread = W._base * k + (run && id !== 'escopeta' ? 0.012 : 0);
+  W._tiro = base * k + (run && id !== 'escopeta' ? 0.012 : 0);
   // recuo em padrão
   const P = PATTERNS[id];
   if (P && S.n > 0) { // [battle] 1º tiro exato na mira; o recuo começa no 2º

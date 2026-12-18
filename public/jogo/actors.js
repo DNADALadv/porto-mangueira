@@ -2,7 +2,7 @@
 import { G, THREE, rand, randInt, pick, clamp, angleDiff, makeLabel, sfx, spawnParticle, short } from './engine.js';
 import { collideCircle, randomSidewalkPoint, rayBlock, terrainH, WATER_Y } from './world.js';
 import { buildQAnimal, hasQA, animateQA } from './models.js';
-import { shoot } from './weapons.js';
+import { shoot, WEAPONS } from './weapons.js';
 import { hasHumanModel, buildGltfHuman, animateGltfHuman, setHeldWeapon, aimGltfHuman, buildMonster, animateMonster, hasMonster } from './models.js';
 
 const mat = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
@@ -114,19 +114,25 @@ export const KINDS = {
   corca:    { hp: 60, speed: 1.3, run: 10.5, radius: 0.6, hostile: false, animal: true, qa: 'corca', timid: 18, montaria: true },
   burro:    { hp: 120, speed: 1.2, run: 7, radius: 0.8, hostile: false, animal: true, qa: 'burro', timid: 0, montaria: true },
   urso:     { hp: 320, speed: 1.4, run: 9, radius: 0.9, hostile: true, aggro: 16, animal: true, qa: 'urso', melee: 30, reach: 2.4, reward: 150 },
-  lobo:     { hp: 75, speed: 1.8, run: 8.6, radius: 0.55, hostile: true, animal: true, qa: 'wolf', melee: 12, reach: 1.9, reward: 60 },
+  lobo:     { hp: 75, speed: 1.8, run: 8.6, radius: 0.55, hostile: true, aggro: 55, animal: true, qa: 'wolf', melee: 12, reach: 1.9, reward: 60 }, // [combate] caçava de 140 m (vinha do outro lado do morro)
   chefao:  { hp: 4500, speed: 3, run: 6.5, radius: 3.2, hostile: true, melee: 55, reach: 8, reward: 3000, scale: 2.8, carSmash: true, boss: true },
 };
 
 const _aim = new THREE.Vector3(), _los = new THREE.Vector3(), _o = new THREE.Vector3();
+const WEAPONS_RATE = id => WEAPONS[id]?.rate ?? 0.3;
 // direção de fuga que não entra na água: testa o rumo pedido e desvia aos poucos até achar chão seco
 function rumoSeco(x, z, yaw) {
-  for (const off of [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, Math.PI]) { const a = yaw + off; if (terrainH(x + Math.sin(a) * 3, z + Math.cos(a) * 3) >= WATER_Y) return a; }
+  for (const off of [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, Math.PI]) { const a = yaw + off; const nx = x + Math.sin(a) * 3, nz = z + Math.cos(a) * 3; if ((G.alturaChao ? G.alturaChao(nx, nz) : terrainH(nx, nz)) >= WATER_Y) return a; } // [navegacao] ilha conta como chão seco
   return yaw;
 }
 export class Actor {
   constructor(kind, x, z, opts = {}) {
     const K = KINDS[kind];
+    // [combate] polícia conforme as estrelas: 1-2★ pistola • 3★ submetralhadora • 4★ tática (colete) • 5★ fuzil e mais colete
+    if (kind === 'policia' && !opts.weapon) {
+      const st = Math.ceil((G.wanted || 0) - 0.001);
+      if (st >= 3) opts = { ...opts, weapon: st >= 5 ? pick(['metralhadora', 'metralhadora', 'smg']) : st >= 4 ? pick(['smg', 'metralhadora', 'pistola']) : pick(['smg', 'pistola']), hpMul: (opts.hpMul || 1) * (st >= 5 ? 1.6 : st >= 4 ? 1.3 : 1) };
+    }
     Object.assign(this, { kind, K, hp: K.hp * (opts.hpMul || 1), maxHp: K.hp * (opts.hpMul || 1), radius: K.radius * (K.scale || 1), dead: false, deadT: 0, yaw: rand(0, 6.28), phase: rand(0, 6), fireCd: rand(0.5, 1.5), meleeCd: 0, state: 'idle', target: null, owner: opts.owner || null, bubbleT: 0 });
     this.pos = new THREE.Vector3(x, 0, z); this.vel = new THREE.Vector3();
     if (K.qa && hasQA(K.qa)) this.model = buildQAnimal(K.qa);
@@ -150,6 +156,7 @@ export class Actor {
     G.scene.add(this.model.root);
     if (opts.label) this.setLabel(opts.label, opts.labelColor);
     this.weapon = opts.weapon || K.weapon;
+    this.flank = rand(-1, 1); // [combate] cada atirador chega por um lado (cerco em vez de fila indiana)
   }
   setLabel(text, color = '#ffd60a') {
     if (this.label) this.model.root.remove(this.label);
@@ -170,6 +177,8 @@ export class Actor {
     spawnParticle({ pos: this.pos.clone().setY(this.model.height * 0.6 * (this.K.scale || 1)), vel: new THREE.Vector3(rand(-2, 2), rand(1, 3), rand(-2, 2)), color: this.model.biped ? 0xb3141a : 0x8a1010, size: 0.15, life: 0.4, gravity: 12 });
     if (this.kind === 'civil' || (this.K.animal && !this.K.hostile)) { this.state = 'flee'; this.fleeFrom = source?.pos?.clone() || G.player.pos.clone(); }
     if (source === G.player && this.kind === 'policia' && !(G.t - (this._wantT ?? -9) < 0.5)) { this._wantT = G.t; G.addWanted(0.25); } /* no máximo 1x a cada 0,5 s por policial (escopeta/minigun davam 5 estrelas num instante) */
+    if (source === G.player || source?.driver === 'player') this._provT = G.t + 30; // [combate] bicho/inimigo provocado persegue de mais longe por 30 s
+    if (this.K.ranged && amount > 3) { this.fireCd = Math.max(this.fireCd || 0, 0.3); this.burst = 0; } // [combate] levou tiro: tranco, perde a rajada
     if (this.hp <= 0) this.die(source);
   }
   die(source) {
@@ -201,13 +210,26 @@ export class Actor {
     const target = P.inCar ? P.inCar.pos : P.pos;
     const dx = target.x - this.pos.x, dz = target.z - this.pos.z, d = Math.hypot(dx, dz);
     if (this.stay) { speed = 0; }
-    else if (this.hostile && !P.dead && !G.interior && !this.ridden && d < (this.K.aggro || (this.K.boss ? 400 : 140))) {
-      const want = Math.atan2(dx, dz);
+    else if (this.hostile && !P.dead && !G.interior && !this.ridden && d < (this._provT > G.t ? Math.max(this.K.aggro || 0, 90) : this.K.aggro || (this.K.boss ? 400 : 140))
+      && !(this.home && this.K.animal && !(this._provT > G.t) && Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z) > this.home.r + 90)) { // [combate] bicho com casa não segue o jogador até a cidade (a menos que tenha levado tiro)
+      let want = Math.atan2(dx, dz);
+      // [navegacao] sem visão do jogador (ou corpo a corpo longe): segue o caminho do navmesh em volta dos prédios (G.nav = melhorias/navegacao.js)
+      const wp = d > 8 && (this.los === false || !this.K.ranged) && !this.K.boss && this.kind !== 'fantasma' && !this.K.animal ? G.nav?.seguir?.(this, target) : null;
+      if (wp) want = Math.atan2(wp.x - this.pos.x, wp.z - this.pos.z);
       this.yaw += angleDiff(this.yaw, want) * Math.min(1, dt * 6);
       if (this.K.ranged) {
         // chega perto, para e atira
         const ideal = 14;
         speed = d > ideal + 4 ? this.K.run : d < ideal - 6 ? -this.K.speed : 0;
+        // [combate] chega abrindo para o lado (cerca o jogador) e, parado na distância boa, dá passos laterais de vez em quando
+        if (d > ideal + 4) moveOff = this.flank * 0.75 * Math.min(1, (d - ideal) / 25);
+        else if (d >= ideal - 6) {
+          if ((this.sideT = (this.sideT ?? rand(1, 4)) - dt) <= 0) { this.sideT = rand(2.5, 5.5); this.sideDur = rand(0.7, 1.3); this.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+          if ((this.sideDur = (this.sideDur || 0) - dt) > 0) { moveOff = (this.strafeDir || 1) * Math.PI / 2; speed = this.K.speed * 1.3; }
+        }
+        // ferido (menos de 35% de vida): recua um pouco atirando, uma vez
+        if (!this.recuou && this.hp < this.maxHp * 0.35) { this.recuou = true; this.recuoT = rand(1.5, 2.5); }
+        if (this.recuoT > 0) { this.recuoT -= dt; speed = -this.K.run * 0.55; moveOff = 0; }
         aiming = d < 45;
         this.fireCd -= dt;
         // linha de visão a cada 0,3 s: não atira através de parede; sem visão anda de lado (contorna a quina)
@@ -216,7 +238,8 @@ export class Actor {
           this.losT = 0.3; _los.set(target.x - this.pos.x, tY - oY, target.z - this.pos.z); const L3 = _los.length();
           _o.set(this.pos.x, oY, this.pos.z); this.los = L3 < 0.5 || !(rayBlock(_o, _los.divideScalar(L3), L3) < L3 - 0.5);
         }
-        if (this.los === false && aiming) {
+        if (this.los === false && aiming && wp) { moveOff = 0; speed = this.K.run * 0.8; } // [navegacao] contorna a quina pelo caminho
+        else if (this.los === false && aiming) {
           if (!((this.strafeT = (this.strafeT ?? 0) - dt) > 0)) { this.strafeT = rand(1.5, 3); this.strafeDir = Math.random() < 0.5 ? -1 : 1; }
           moveOff = this.strafeDir * (d > ideal ? 1 : Math.PI / 2); speed = this.K.run * 0.6;
         }
@@ -225,7 +248,11 @@ export class Actor {
         let canFire = this.los !== false;
         if (canFire && this.kind === 'policia' && !(this.shootUntil > G.t)) { let n = 0; for (const o of G.actors) if (o !== this && o.kind === 'policia' && !o.dead && o.shootUntil > G.t) n++; canFire = n < 3; }
         if (aiming && canFire && this.fireCd <= 0) {
-          this.fireCd = rand(0.6, 1.3); if (this.kind === 'policia') this.shootUntil = G.t + 1.5;
+          // [combate] arma automática atira em rajadas curtas (2-3 tiros) e depois respira; pistola: tiro a tiro
+          const WR = WEAPONS_RATE(this.weapon);
+          if (WR < 0.13) { if (!(this.burst > 0)) this.burst = randInt(2, 3); this.burst--; this.fireCd = this.burst > 0 ? Math.max(0.09, WR * 1.5) : rand(0.9, 1.6); }
+          else this.fireCd = rand(0.6, 1.3);
+          if (this.kind === 'policia') this.shootUntil = G.t + 1.5;
           const origin = this.pos.clone().setY(oY);
           const aim = new THREE.Vector3(target.x, tY, target.z).sub(origin).normalize();
           // polícia: mira melhora com o tempo vendo o jogador (0,12 → 0,04 em 3 s)
@@ -306,7 +333,7 @@ export class Actor {
     this.pos.x += Math.sin(this.yaw + moveOff) * speed * dt; this.pos.z += Math.cos(this.yaw + moveOff) * speed * dt;
     const hit = this.kind === 'fantasma' ? null : collideCircle(this.pos, this.radius, 0, true); // [battle] sem barreira invisível (vila e bichos fora da cidade)
     if (hit && this.kind === 'civil' && this.state !== 'flee') this.goal = null;
-    if (hit && moveOff) this.strafeDir = -(this.strafeDir || 1); /* bateu andando de lado: troca o lado */
+    if (hit && moveOff) { this.strafeDir = -(this.strafeDir || 1); this.flank = -(this.flank || 0); } /* bateu andando de lado: troca o lado */
     // fugindo e bateu na parede: segue ao longo dela (para o lado mais perto de onde ia) em vez de ficar empurrando
     if (hit && this.state === 'flee' && (hit.nx || hit.nz)) {
       const t1 = Math.atan2(-hit.nz, hit.nx), t2 = Math.atan2(hit.nz, -hit.nx);
@@ -316,7 +343,7 @@ export class Actor {
     this.attacking = Math.max(0, (this.attacking || 0) - dt);
     // [fantasma] altura: todo mundo acompanha o terreno (antes ficavam enterrados nos morros e na mata, invisíveis);
     // o fantasma voa até a altura do jogador quando está caçando (aparece no telhado em vez de atacar de dentro do prédio)
-    const chao = Math.max(terrainH(this.pos.x, this.pos.z), G.pisoTopo?.(this.pos.x, this.pos.z) || 0); // [chao] em cima da calçada/grama
+    const chao = G.alturaChao ? G.alturaChao(this.pos.x, this.pos.z, this.pos.y + 0.6) : Math.max(terrainH(this.pos.x, this.pos.z), G.pisoTopo?.(this.pos.x, this.pos.z) || 0); // [chao] calçada/grama + [navegacao] ilhas, píer e chãos extras (antes quem nascia numa ilha afundava até o mar)
     if (this.kind === 'fantasma') {
       const alvoY = this.hostile && !G.interior && d < 60 ? Math.max(chao, (P.inCar ? P.inCar.pos.y : P.pos.y)) : chao;
       const dyF = alvoY - this.pos.y; this.pos.y += Math.sign(dyF) * Math.min(Math.abs(dyF), 3.2 * dt);

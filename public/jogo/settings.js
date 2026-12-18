@@ -28,6 +28,7 @@ export const DEFAULTS = {
   sensibilidade: 1, inverterY: false, hora: 'ciclo', noite: 'clara', volRadio: 0.7, velocidadeDia: 1, clima: 'auto',
   densidadePessoas: 1, densidadeTransito: 1, mostrarPresentes: true, mostrarMinimapa: true, mostrarFps: false, tremerTela: true, personagem: 'heroi', monstrosNoite: true, monstrosHorario: 'noite', prediosReais: true,
   sangue: 'realista', efeitosTela: true, // [melhorias]
+  radioAoVivo: false, // [hud] rádios de verdade tocam música com direitos autorais: na live isso pode silenciar/derrubar a transmissão
 };
 // [celular] padrões do celular: qualidade baixa, sem sombra, 30 FPS (menos calor e bateria). O menu continua podendo mudar tudo.
 const DEFAULTS_CELULAR = { qualidade: 'baixo', sombras: false, fpsMax: '30', saturacao: 1 };
@@ -73,6 +74,7 @@ const FIELDS = [
     ['volumeEfeitos', 'Tiros e explosões', 'range', [0, 1.5, 0.01]],
     ['volumeAmbiente', 'Ambiente da cidade', 'range', [0, 1.5, 0.01]],
     ['volumeMotor', 'Motor dos carros', 'range', [0, 1.5, 0.01]],
+    ['radioAoVivo', 'Rádios reais da internet no carro (música com direitos autorais: pode derrubar a live)', 'check'], // [hud] desligado = só músicas livres e batidas geradas
   ]],
   ['Controles', [
     ['sensibilidade', 'Sensibilidade do mouse', 'range', [0.2, 3, 0.05]],
@@ -103,7 +105,7 @@ export function buildSettingsMenu(onChange) {
     return `<label class="row"><span>${label}</span><input type="range" data-k="${k}" min="${opt[0]}" max="${opt[1]}" step="${opt[2]}" value="${v}"><b data-v="${k}">${fmt(k, v)}</b></label>`;
   }).join('')}</div>`).join('');
   box.innerHTML = `<div class="panel"><div class="ttl">⚙️ CONFIGURAÇÕES</div><div class="tabs">${tabs}</div>${pages}
-    <div class="btns"><button id="setReset">Restaurar padrão</button><button id="setClose" class="primary">Voltar ao jogo</button></div></div>`;
+    <div class="btns"><button id="setReset">Restaurar padrão</button><button id="setClose" class="primary">${G.started ? 'Voltar ao jogo' : 'Fechar'}</button></div></div>`;
   box.querySelectorAll('.tab').forEach(b => b.onclick = () => { box.querySelectorAll('.tab,.page').forEach(e => e.classList.remove('on')); b.classList.add('on'); box.querySelector(`[data-page="${b.dataset.tab}"]`).classList.add('on'); });
   box.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => {
     const k = el.dataset.k; const v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;

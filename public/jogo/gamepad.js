@@ -1,10 +1,33 @@
 // Controle (Xbox / PlayStation / genérico) pela Gamepad API do navegador. Vira teclas e mouse do jogo.
 // Analógico esquerdo = WASD • direito = câmera • RT atira • LT mira • A pula/freio • B entra/sai do carro
 // X recarrega • Y gancho • LB/RB troca de arma • R3 primeira pessoa • L3 corre • Start pausa • Select mapa • D-pad: cima ônibus, baixo loja/porta
+// Nos menus: D-pad/analógico escolhe • A confirma • B volta • na pausa LB/RB trocam de aba • ao morrer A = hospital, X = onde morreu
 import { G } from './engine.js';
 
 const MAP = { 0: 'Space', 1: 'KeyF', 2: 'KeyR', 3: 'KeyX', 8: 'KeyM', 9: 'KeyP', 11: 'KeyC', 12: 'KeyG', 13: 'KeyE', 14: 'KeyN', 15: 'KeyY' };
-let prev = [], active = false, wheelCd = 0, sprint = false;
+let prev = [], active = false, wheelCd = 0, sprint = false, menuCd = 0;
+// [hud] botões dentro de menus: 0 A • 1 B • 2 X • 4 LB • 5 RB • 9 Start • 12-15 D-pad (cima, baixo, esquerda, direita)
+const NAV = { 0: 'Enter', 1: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
+const MENU = {
+  loja: NAV,                                                     // lojas, roupas/salão/tatuagem (← → giram o boneco)
+  mapa: { 1: 'Escape', 8: 'KeyM', 9: 'KeyM' },                    // B, Select ou Start fecham o mapa
+  config: { 1: 'Escape', 9: 'Escape' },                           // B ou Start fecham as configurações
+  pausa: { 0: 'KeyP', 1: 'KeyP', 9: 'KeyP', 4: 'KeyQ', 5: 'KeyE' }, // A/B/Start continuam • LB/RB trocam de aba
+  renascer: { 0: 'Digit1', 2: 'Digit2' },                         // A = hospital • X = voltar onde morreu
+};
+function qualMenu() {
+  if (!G.started) return null;
+  if (document.getElementById('settings')?.classList.contains('show')) return 'config';
+  if (G.mapOpen) return 'mapa';
+  if (G.shopOpen) return 'loja';
+  if (G.paused && document.getElementById('pause')?.classList.contains('show')) return 'pausa';
+  if (G.player?.dead && document.body.classList.contains('renascendo')) return 'renascer';
+  return null;
+}
+function teclaMenu(code) {
+  dispatchEvent(new KeyboardEvent('keydown', { code, key: code.replace(/^Key|^Digit/, ''), bubbles: true, cancelable: true }));
+  dispatchEvent(new KeyboardEvent('keyup', { code, key: code.replace(/^Key|^Digit/, ''), bubbles: true, cancelable: true }));
+}
 const DZ = 0.18, dz = v => Math.abs(v) < DZ ? 0 : (v - Math.sign(v) * DZ) / (1 - DZ);
 
 addEventListener('gamepadconnected', e => { G.announce?.('🎮 CONTROLE CONECTADO', e.gamepad.id.slice(0, 40), '#30d158'); });
@@ -20,6 +43,19 @@ export function pollGamepad(dt) {
     prev = b; return;
   }
   active = true; G.usingPad = true;
+  // [hud] menus abertos (loja, roupas, mapa, configurações, pausa, escolha ao morrer): o controle navega no menu
+  // com teclas "de verdade" (eventos de teclado, para os menus que escutam o teclado direto, como o de roupas)
+  const menu = qualMenu();
+  if (menu) {
+    for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', ...Object.values(MAP)]) G.keys[k] = false; // nada fica "apertado" por baixo do menu
+    G.mouse.down = G.mouse.right = false;
+    const M = MENU[menu] || {};
+    for (const [i, code] of Object.entries(M)) if (b[i] && !prev[i]) teclaMenu(code);
+    // analógico para cima/baixo também navega (com repetição)
+    menuCd -= dt; const ly = ax[1] || 0;
+    if (Math.abs(ly) > 0.6 && menuCd <= 0 && M[12]) { teclaMenu(ly < 0 ? 'ArrowUp' : 'ArrowDown'); menuCd = 0.22; } else if (Math.abs(ly) < 0.3) menuCd = 0;
+    prev = b; return;
+  }
   // apertou agora (borda de subida) -> dispara como tecla
   for (const [i, code] of Object.entries(MAP)) {
     const now = !!b[i], was = !!prev[i];

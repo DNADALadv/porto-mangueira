@@ -97,6 +97,8 @@ function montar() {
       const im = new THREE.InstancedMesh(pc.geo, pc.mat, meus.length);
       meus.forEach((l, i) => { inclinar(l, _q); im.setMatrixAt(i, _m.compose(_v.set(l.x, l.y, l.z), _q, _s)); });
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+      im.userData.todas = im.instanceMatrix.array.slice(); im.userData.pos = meus.map(l => [l.x, l.y, l.z]); // [desempenho] corte por distância de cada mansão
+      im.userData.vis = -1;
       const raio = pc.geo.boundingSphere?.radius ?? (pc.geo.computeBoundingSphere(), pc.geo.boundingSphere.radius);
       im.castShadow = raio > (meus[0].carro ? 0.8 : 1.5); im.receiveShadow = true; // peça miúda não faz sombra
       root.add(im);
@@ -155,8 +157,18 @@ onFrame(dt => {
   const c = G.camera.position;
   for (const im of R.children) {
     const bs = im.boundingSphere; if (!bs) continue;
-    const r = im.geometry.boundingSphere?.radius || 1, d = c.distanceTo(bs.center) - bs.radius;
-    im.visible = d < (r < 2 ? 70 : r < 6 ? 220 : 900);
+    const r = im.geometry.boundingSphere?.radius || 1, lim = r < 2 ? 70 : r < 6 ? 220 : 900;
+    const U = im.userData;
+    if (!U.todas) { const d = c.distanceTo(bs.center) - bs.radius; im.visible = d < lim; continue; }
+    // [desempenho] antes a distância era medida até a esfera que envolve TODAS as cópias (espalhadas por 1 km de morro e pela
+    // beira da cidade): na prática nada sumia (~150 mil triângulos a mais vistos do Centro). Agora só ficam as cópias perto.
+    const A = U.todas, dst = im.instanceMatrix.array, perto = [];
+    for (let i = 0; i < U.pos.length; i++) { const p = U.pos[i]; if (Math.hypot(p[0] - c.x, p[1] - c.y, p[2] - c.z) - r < lim) perto.push(i); }
+    const chave = perto.join(',');
+    if (chave !== U.vis) {
+      U.vis = chave; perto.forEach((i, n) => dst.set(A.subarray(i * 16, i * 16 + 16), n * 16));
+      im.count = perto.length; im.visible = perto.length > 0; if (perto.length) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+    }
   }
 });
 onFrame(dt => {

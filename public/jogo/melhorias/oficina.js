@@ -137,7 +137,7 @@ Car.prototype.update = function (dt) {
   const t = this._tune; if (!t || this.wreck || this.driver !== 'player') return;
   const k = G.keys || {};
   if (t.nitro > 0 && (k.ShiftLeft || k.ShiftRight) && this.speed > 8 && !(this._nitroUntil > G.t)) {
-    t.nitro--; this._nitroUntil = G.t + 2.6; this.boost = G.t + 2.6;
+    t.nitro--; this._nitroUntil = G.t + 2.6; this.boost = Math.max(this.boost || 0, G.t + 2.6); // [battle] não encurta a aditivada do posto (90 s)
     announce('🔥 NITRO', `${t.nitro} carga${t.nitro === 1 ? '' : 's'} restante${t.nitro === 1 ? '' : 's'}`, '#25f4ee');
   }
   if (this._nitroUntil > G.t) {

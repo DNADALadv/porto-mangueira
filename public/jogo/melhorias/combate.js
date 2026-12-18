@@ -244,7 +244,7 @@ function passoCombate(dt, P) {
   if (!P.dead && !P.inCar) for (const a of G.actors) {
     if (a.dead || !a.hostile || a._stunAte != null) continue;
     const d = Math.hypot(a.pos.x - P.pos.x, a.pos.z - P.pos.z); let t;
-    if (a.K.ranged) { if (d > 45) continue; t = Math.max(0, a.fireCd ?? 9); }
+    if (a.K.ranged) { if (d > 45 || a.los === false) continue; t = Math.max(0, a.fireCd ?? 9); } // [combate] atrás da parede não "avisa" (antes o 〰 e o bipe tocavam o tiroteio inteiro)
     else { if (d > (a.K.reach || 1.5) + 1.2) continue; t = Math.max(0, a.meleeCd ?? 9); }
     if (t < 0.7 && (!p || t < p.tempo)) p = { a, tempo: t };
   }
@@ -288,12 +288,15 @@ onFrame(dt => {
   const P = G.player, h = H();
   if (lentoAte && performance.now() > lentoAte) { if (G.slowmo === lentoVal) G.slowmo = 1; lentoAte = 0; }
   if (!P || !G.started) return;
+  // [combate] fim do atordoamento também com o jogador no carro, morto ou no gancho (o passoCombate só roda a pé:
+  // antes o policial atordoado/cego ficava parado para sempre se você entrasse num carro)
+  if (P.inCar || P.dead || P.hook || P.ride) { for (const a of G.actors) if (a._stunAte != null && (G.t > a._stunAte || a.dead)) { a.stay = a._stayOrig; a._stunAte = null; } st.perigo = null; }
   const p = st.perigo;
   if (p && G.camera) {
     const s = P.pos.clone().setY(P.pos.y + 2.35).project(G.camera);
     h.perigo.style.left = (s.x * 0.5 + 0.5) * innerWidth + 'px'; h.perigo.style.top = (-s.y * 0.5 + 0.5) * innerHeight + 'px';
     h.perigo.style.opacity = s.z < 1 ? 1 : 0; h.perigo.classList.toggle('agora', p.tempo < 0.5);
-    if (!pingAnt) somPerigo();
+    if (!pingAnt && (corpoACorpo() || !p.a.K.ranged)) somPerigo(); // bipe só quando dá para esquivar de verdade (soco/machado ou bicho chegando)
   } else h.perigo.style.opacity = 0;
   pingAnt = !!p;
   // HUD

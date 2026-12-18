@@ -171,7 +171,7 @@ export class Heli {
     if (hit) { const sp = this.vel.length(); if (sp > 12) { this.damage(sp * 3); sfx.crash?.(this.pos); G.shake = Math.max(G.shake, 0.6); } this.vel.multiplyScalar(-0.3); }
     void before;
     // limite do mapa (deixa passar um pouco para o mar)
-    const lim = 1600; this.pos.x = clamp(this.pos.x, -lim, lim); this.pos.z = clamp(this.pos.z, -lim, lim);
+    const lim = G.terreno ? 60000 : 1600; this.pos.x = clamp(this.pos.x, -lim, lim); this.pos.z = clamp(this.pos.z, -lim, lim);
     this.speed = Math.hypot(this.vel.x, this.vel.z) * Math.sign(this.vel.dot(f) || 1);
     // visual: inclinação, rotores, disco borrado
     this.tilt += ((airborne ? fwd * 0.22 : 0) - this.tilt) * Math.min(1, dt * 3);
@@ -202,4 +202,21 @@ export function makeHelipad(x, y, z) {
   m.rotation.x = -Math.PI / 2; m.position.set(x, y + 0.03, z); m.receiveShadow = true; G.scene.add(m);
   return m;
 }
-export function spawnHeli(x, z, y, yaw, opts) { const h = new Heli(x, z, y, yaw, opts); G.cars.push(h); return h; }
+// [battle] helicóptero destruído volta para o heliporto depois de um tempo (antes sumia para sempre depois de 60 s)
+const BASES = [];
+export function spawnHeli(x, z, y, yaw, opts) {
+  const h = new Heli(x, z, y, yaw, opts); G.cars.push(h);
+  if (opts?.home && !BASES.some(b => b.home === opts.home)) BASES.push({ home: opts.home, x, z, y, yaw, opts, semT: 0 });
+  return h;
+}
+setInterval(() => {
+  if (!G.started || G.paused || G.interior || !G.cars) return;
+  const P = G.player?.inCar ? G.player.inCar.pos : G.player?.pos; if (!P) return;
+  for (const B of BASES) {
+    if (G.cars.some(c => c.heli && c.home === B.home && !c.wreck)) { B.semT = 0; continue; }
+    if ((B.semT += 5) < 90) continue; // 1,5 min sem helicóptero nessa base
+    if (Math.hypot(P.x - B.x, P.z - B.z) < 120 || G.noCampoDeVisao?.(B.x, B.z, 400)) continue; // não aparece na frente do jogador
+    if (G.cars.some(c => Math.hypot(c.pos.x - B.x, c.pos.z - B.z) < 5 && Math.abs((c.pos.y || 0) - B.y) < 3)) continue; // heliporto ocupado
+    B.semT = 0; spawnHeli(B.x, B.z, B.y, B.yaw, B.opts);
+  }
+}, 5000);

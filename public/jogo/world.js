@@ -894,7 +894,9 @@ function terrainH0(x, z) {
 let TG = null; // { S, SEG, step, h: Float32Array }
 export function terrainH(x, z) {
   const ax = Math.abs(x);
-  if (G.interior || ax > 3000 || Math.abs(z) > 3000) return 0;
+  if (G.interior) return 0;
+  if ((ax > 1700 || Math.abs(z) > 1700) && G.terreno) return G.terreno.altura(x, z); // [terreno] relevo infinito fora da malha (melhorias/terreno.js)
+  if (ax > 3000 || Math.abs(z) > 3000) return 0;
   if (ax <= HALF + 12 && z >= -HALF - 12 && z <= HALF + 17) return 0;
   if (!TG) return terrainH0(x, z);
   const u = (x + TG.S / 2) / TG.step, v = (z + TG.S / 2) / TG.step;
@@ -968,6 +970,10 @@ const SEM_MATA = [
   { x0: -HALF - 160, x1: -HALF - 4, z0: -367, z1: -353 },   // estrada de terra da fazenda
   { x0: -HALF - 92, x1: -HALF - 8, z0: 318, z1: 662 },      // Bairro Novo Horizonte (melhorias/novohorizonte.js)
   { x0: -HALF - 302, x1: -HALF - 197, z0: -322, z1: -195 }, // Jardim Cerrado + açude (melhorias/jardimcerrado.js)
+  { x0: -1610, x1: -1185, z0: -160, z1: 140 },              // Vila Rio Seco (melhorias/velhooeste.js)
+  { x0: 1270, x1: 1610, z0: -460, z1: -120 },               // Nova York (melhorias/novayork.js)
+  { x0: 742, x1: 1310, z0: -296, z1: -280 },                // avenida de Nova York
+  { x0: -1000, x1: -742, z0: -152, z1: -136 },              // estrada de terra da Vila Rio Seco
 ];
 export const semMata = (x, z, m = 0, pedra = false) => SEM_MATA.some(r => (pedra || !r.soPedra) && x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m);
 function scatterRocks(scene, W) {
@@ -1035,6 +1041,8 @@ function buildForest(scene, W, leafMat) {
 export function groundAt(x, z, y = 9999) {
   let top = terrainH(x, z);
   for (const q of G.world?.platforms || []) if (x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1 && q.h <= y + 0.8 && q.h > top) top = q.h; // píer
+  // [mundo] chãos com forma livre (ilhas: altura exata da malha; antes os degraus em cruz deixavam cantos onde se afundava até 75 cm)
+  const ex = G.world?.alturaExtra; if (ex) for (let i = 0; i < ex.length; i++) { const v = ex[i](x, z); if (v > top) top = v; }
   for (const b of nearby(x, z, 0.5)) {
     if (b.tree || b.interior || b.h <= 0) continue;
     if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && b.h <= y + 0.8 && b.h > top) top = b.h;
@@ -1066,7 +1074,7 @@ export function collideCircle(pos, r, y = 0, free = false) {
     hit = { nx: dx, nz: dz, tree: b.tree };
   }
   if (G.interior) return hit; // dentro de casa/loja não tem limite do mapa
-  if (pos === G.player?.pos || free) { const L = 1600; pos.x = clamp(pos.x, -L, L); pos.z = clamp(pos.z, -L, HALF + 700); return hit; }
+  if (pos === G.player?.pos || free) { const L = G.terreno ? 60000 : 1600; pos.x = clamp(pos.x, -L, L); pos.z = clamp(pos.z, -L, G.terreno ? L : HALF + 700); return hit; } // [terreno] mapa quase infinito
   const lim = HALF + 6;
   if (Math.abs(pos.x) > lim) { pos.x = Math.sign(pos.x) * lim; hit = { nx: -Math.sign(pos.x), nz: 0 }; }
   if (pos.z < -lim) { pos.z = -lim; hit = { nx: 0, nz: 1 }; }

@@ -26,8 +26,14 @@ export function hurtFlash(n) { const v = $('vignette'); v.style.opacity = Math.m
 let helpKey = '';
 export function showHelp(html) {
   const h = $('help-box'); if (!h) return;
-  if (!html) { if (helpKey) { h.classList.remove('show'); helpKey = ''; } return; }
-  if (helpKey !== html) { h.innerHTML = html; helpKey = html; h.classList.add('show'); }
+  if (!html) { if (helpKey) { h.classList.remove('show'); helpKey = ''; ajustarLegenda(0); } return; }
+  if (helpKey !== html) { h.innerHTML = html; helpKey = html; h.classList.add('show'); ajustarLegenda(h.offsetTop + h.offsetHeight); }
+}
+// [hud] a caixa de ajuda (canto de cima à esquerda) empurra a tabela de presentes para baixo em vez de ficar por cima dela
+function ajustarLegenda(fimAjuda) {
+  const lg = $('legend'); if (!lg) return;
+  const desloc = Math.max(0, fimAjuda + 8 - 86);
+  document.body.style.setProperty('--ajudaDesloc', desloc + 'px');
 }
 // dinheiro: soma e mostra "+R$ 87" embaixo do valor
 export function addMoney(n, why = '') {
@@ -144,19 +150,23 @@ export function updateHud(dt) {
   $('inv').textContent = P.invincible ? `⭐ INVENCÍVEL ${Math.ceil(P.invUntil - G.t)}s` : '';
   { const W = WEAPONS[P.weapon], c = P.inCar; // [battle] mira aparece dirigindo (arma que dá para usar pela janela) e no tanque
     const carAim = c && (c.T?.tank || (!c.heli && W && !W.melee && !W.rocket));
-    $('cross').style.display = G.scoped || (c && !carAim) || !G.started ? 'none' : '';
+    $('cross').style.display = G.scoped || (c && !carAim) || !G.started || P.dead || G.shopOpen ? 'none' : ''; // [hud] sem mira na tela de morte e com menu de loja aberto
     $('cross').classList.toggle('car', !!carAim && !P.driveBy); }
   $('scope').classList.toggle('show', !!G.scoped);
   if (G.boss && !G.boss.dead) { $('boss').style.display = 'block'; $('bossBar').style.width = (G.boss.hp / G.boss.maxHp * 100) + '%'; $('bossName').textContent = G.boss.labelText || 'CHEFÃO'; }
   else $('boss').style.display = 'none';
   if ((mmT -= dt) <= 0) {
     mmT = 0.05; drawRadar();
-    const d = districtHere();
-    if (d && d !== lastDistrict) { const z = $('zone'); if (z) { z.textContent = DISTRICT_NAMES[d] || d; z.classList.remove('show'); void z.offsetWidth; z.classList.add('show'); } lastDistrict = d; }
+    const pp = G.player.inCar ? G.player.inCar.pos : G.player.pos;
+    const d = G.terreno && Math.max(Math.abs(pp.x), Math.abs(pp.z)) > HALF + 120 ? 'fora' : districtHere(); // [chefe] fora da cidade o terreno.js avisa a região
+    if (d === 'fora') lastDistrict = d; else if (d && d !== lastDistrict) { const z = $('zone'); if (z) { z.textContent = DISTRICT_NAMES[d] || d; z.classList.remove('show'); void z.offsetWidth; z.classList.add('show'); } lastDistrict = d; }
   }
 }
 
 // ---------- radar (gira com a câmera, como nos jogos de mundo aberto) ----------
+// [hud] cada tipo de loja com o seu símbolo no radar (antes todas eram um "$" verde igual ao mercadinho)
+const ICONE_LOJA = { loja: ['$', '#2f7d32'], lanchonete: ['🍔', '#b35400'], farmacia: ['✚', '#0b7a3b'], roupas: ['👕', '#7a1b5c'], salao: ['✂', '#1c4f8a'], tatuagem: ['🖋', '#3a0d4a'], hospital: ['+', '#d32f2f'], delegacia: ['★', '#1e4fd1'] };
+let radarTer = null;
 function drawRadar() {
   const cv = $('minimap'), c = cv.getContext('2d'), Wd = cv.width, H = cv.height;
   const P = G.player, p = P.inCar ? P.inCar.pos : P.pos, world = G.world;
@@ -177,6 +187,17 @@ function drawRadar() {
   c.fillStyle = 'rgba(86,78,52,.95)'; c.fillRect(-HALF - 2000, HALF + 12, HALF * 2 + 4000, 30); // praia
   c.fillStyle = 'rgba(38,98,138,.95)'; c.fillRect(-HALF - 2000, HALF + 40, HALF * 2 + 4000, 4000); // mar
   c.fillStyle = 'rgba(60,72,48,.9)'; c.fillRect(-HALF - 2000, -HALF - 2600, HALF * 2 + 4000, 2580); // serra ao norte (mais clara)
+  if (G.terreno?.corMapa && Math.max(Math.abs(p.x), Math.abs(p.z)) > HALF - 300) { // [chefe] relevo do terreno infinito no radar (imagem refeita a cada 500 m)
+    const R = 900, PASSO = 20, NN = Math.round(2 * R / PASSO);
+    if (!radarTer || Math.hypot(p.x - radarTer.x, p.z - radarTer.z) > 500) {
+      const cv2 = radarTer?.cv || document.createElement('canvas'); cv2.width = cv2.height = NN; const c2 = cv2.getContext('2d');
+      const x0 = Math.round(p.x / PASSO) * PASSO - R, z0 = Math.round(p.z / PASSO) * PASSO - R;
+      for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) { const wx = x0 + i * PASSO, wz = z0 + j * PASSO; if (Math.abs(wx) < 1700 && Math.abs(wz) < 1700) continue; c2.fillStyle = G.terreno.corMapa(wx, wz); c2.fillRect(i, j, 1, 1); }
+      radarTer = { cv: cv2, x: x0 + R, z: z0 + R, x0, z0 };
+    }
+    c.imageSmoothingEnabled = true; c.drawImage(radarTer.cv, radarTer.x0, radarTer.z0, 2 * R, 2 * R);
+    for (const e of G.terreno.pontosEstradas?.() || []) { c.strokeStyle = '#c9b48a'; c.lineWidth = 7; c.beginPath(); let ok = false; for (let k = 0; k < e.x.length; k += 3) { const ex = e.x[k], ez = e.z[k]; if (Math.abs(ex - p.x) > R || Math.abs(ez - p.z) > R) { ok = false; continue; } ok ? c.lineTo(ex, ez) : c.moveTo(ex, ez); ok = true; } c.stroke(); }
+  }
   c.fillStyle = '#3a3f46'; c.fillRect(-HALF - 12, -HALF - 12, HALF * 2 + 24, HALF * 2 + 29); // cidade
   // ruas (claras, como no GPS dos jogos) com faixa no meio
   c.fillStyle = '#9aa1a9';
@@ -219,7 +240,8 @@ function drawRadar() {
     const dd = Math.hypot(d.x - p.x, d.z - p.z);
     if (d.type === 'armas') { if (dd < gd) { gd = dd; gun = d; } if (dd < 220) icon(d.x, d.z, '🔫', '#1d1d1d'); }
     else if (d.type === 'oficina') icon(d.x, d.z, '🔧', '#ff2d7a', '#fff', dd > 200);
-    else if (dd < 150) icon(d.x, d.z, '$', '#2f7d32');
+    else if (d.type === 'banco') icon(d.x, d.z, '$', '#b8860b', '#fff', dd < 400); // [hud] banco dourado, visível de longe
+    else if (dd < 150) { const s = ICONE_LOJA[d.type] || ICONE_LOJA.loja; icon(d.x, d.z, s[0], s[1]); }
   }
   if (gun) icon(gun.x, gun.z, '🔫', '#1d1d1d', '#fff', true);
   icon(world.hospital.x, world.hospital.z, '+', '#d32f2f', '#fff', true);
@@ -229,6 +251,7 @@ function drawRadar() {
   for (const car of G.cars) if (car.chase && !car.wreck) blip(car.pos.x, car.pos.z, Math.floor(G.t * 6) % 2 ? '#ff3030' : '#3060ff', 4, true);
   for (const a of G.actors) if (!a.dead && a.hostile) blip(a.pos.x, a.pos.z, a.kind === 'policia' ? (Math.floor(G.t * 6) % 2 ? '#ff3030' : '#3060ff') : a.K.boss ? '#ff2d55' : '#e53935', a.K.boss ? 7 : 3.5, a.K.boss);
   if (G.waypoint) icon(G.waypoint.x, G.waypoint.z, '◆', '#c86df0', '#fff', true);
+  for (const m of G.mapaIcones || []) icon(m.x, m.z, m.txt, m.cor || '#ffb300', '#fff', m.sempre !== false); // [chefe] ícones de outros módulos (missões)
   // amigos online (presos na borda do radar quando estão longe)
   for (const pr of G.mp?.list() || []) icon(pr.pos.x, pr.pos.z, (pr.name[0] || '?').toUpperCase(), pr.color, '#000', true);
   // jogador no centro (seta para a frente)
@@ -246,8 +269,12 @@ function drawFrame(c, Wd, H) { c.setTransform(1, 0, 0, 1, 0, 0); c.strokeStyle =
 export function setLegend(cfg) {
   const t = cfg?.tiers || { medio: 10, grande: 100, lendario: 1000 };
   const sab = String(cfg?.sabotage?.gifts || '').split(',').map(s => s.trim()).filter(Boolean).join(', ') || '—';
-  $('legend').innerHTML = `
-    <div class="lh">🎁 PRESENTES AJUDAM</div>
+  // [hud] duas versões na mesma caixa: completa e compacta (tecla L alterna completa → compacta → escondida)
+  const mini = `<div class="lg-mini"><div><span class="lh">🎁</span> <b class="t0">1+</b> carro • <b class="t1">${t.medio}+</b> arma • <b class="t2">${t.grande}+</b> foguetes • <b class="t3">${t.lendario}+</b> tanque</div>
+    <div><span class="lh sab">⚠️ ${escapeHtml(sab)}</span>: <b class="t0">1+</b> bichos • <b class="t1">${t.medio}+</b> gangue • <b class="t2">${t.grande}+</b> polícia • <b class="t3">${t.lendario}+</b> chefão</div>
+    <div>💬 !carro !bicho !monstro !chuva !sol !policia <span class="lg-tecla">L</span></div></div>`;
+  $('legend').innerHTML = mini + `<div class="lg-full">
+    <div class="lh">🎁 PRESENTES AJUDAM <span class="lg-tecla">L</span></div>
     <div><b class="t0">1+</b> 🚗 carro cai do céu com seu nome</div>
     <div><b class="t1">${t.medio}+</b> 🔫 arma melhor + vida</div>
     <div><b class="t2">${t.grande}+</b> 🚀 lança-foguetes + colete + supercarro</div>
@@ -259,6 +286,22 @@ export function setLegend(cfg) {
     <div><b class="t3">${t.lendario}+</b> ☠️ CHEFÃO + meteoros</div>
     <div class="lh">💬 CHAT</div>
     <div>!carro • !bicho • !monstro • !chuva • !sol • !policia</div>
-    <div>❤️ 300 curtidas = caixa • ➕ seguir = kit médico • 🔁 compartilhar = colete</div>`;
+    <div>❤️ 300 curtidas = caixa • ➕ seguir = kit médico • 🔁 compartilhar = colete</div></div>`;
+}
+// ---------- modos da tabela de presentes (completa / compacta / escondida), lembrados entre partidas ----------
+const MODOS_LEG = ['completa', 'compacta', 'oculta'], NOME_LEG = { completa: 'COMPLETA', compacta: 'COMPACTA', oculta: 'ESCONDIDA' };
+function modoLegenda() { const el = $('legend'); return !el ? 'completa' : el.classList.contains('hide') ? 'oculta' : el.classList.contains('compacta') ? 'compacta' : 'completa'; }
+function definirLegenda(m, salvar = true) {
+  const el = $('legend'); if (!el || !MODOS_LEG.includes(m)) return;
+  el.classList.toggle('hide', m === 'oculta'); el.classList.toggle('compacta', m === 'compacta');
+  if (salvar) try { localStorage.setItem('bb_legenda', m); } catch {}
+}
+G.legenda = {
+  modo: modoLegenda, definir: definirLegenda, nome: () => NOME_LEG[modoLegenda()],
+  ciclo() { const n = MODOS_LEG[(MODOS_LEG.indexOf(modoLegenda()) + 1) % 3]; definirLegenda(n); return n; },
+};
+{ // começo: o que o streamer escolheu da última vez; sem escolha, compacta em tela baixa (ela ocupava meia tela)
+  let m = null; try { m = localStorage.getItem('bb_legenda'); } catch {}
+  definirLegenda(MODOS_LEG.includes(m) ? m : innerHeight < 800 ? 'compacta' : 'completa', false);
 }
 function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

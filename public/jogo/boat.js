@@ -74,9 +74,20 @@ export class Boat {
     const dNext = WATER_Y - terrainH(next.x, next.z);
     if (dNext < -0.6) { this.speed *= -0.15; if (Math.abs(this.speed) > 2 && pilot) G.shake = Math.max(G.shake, 0.25); }
     else { this.pos.copy(next); if (dNext < 0.7) { this.speed *= 1 - Math.min(1, dt * (dNext < 0.2 ? 4.5 : 1.8)); if (Math.abs(this.speed) > 4 && Math.random() < 0.3) G.spawnWater?.(this.pos.x, this.pos.z); } }
-    this.pos.x = clamp(this.pos.x, -2400, 2400); this.pos.z = clamp(this.pos.z, HALF + 8, HALF + 880);
+    if (!G.terreno) { this.pos.x = clamp(this.pos.x, -2400, 2400); this.pos.z = clamp(this.pos.z, HALF + 8, HALF + 880); } // [terreno] mar aberto quando há terreno infinito
     // batida em outro barco
-    for (const o of G.cars) { if (o === this || !o.boat || o.wreck) continue; const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz); if (d < 5 && d > 0.01) { this.pos.x += dx / d * (5 - d) * 0.5; this.pos.z += dz / d * (5 - d) * 0.5; if (Math.abs(this.speed) > 12) { this.damage(Math.abs(this.speed) * 2); o.damage(Math.abs(this.speed) * 2); sfx.crash?.(this.pos); } this.speed *= 0.5; } }
+    // [battle] distância pelo tamanho de cada barco (antes 5 m fixo: o jet-ski amarrado ao lado prendia a lancha no píer)
+    // e só freia quem estava indo contra o outro
+    for (const o of G.cars) {
+      if (o === this || !o.boat || o.wreck) continue;
+      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz), min = ((this.radius || 3) + (o.radius || 3)) * 0.68;
+      if (d < min && d > 0.01) {
+        this.pos.x += dx / d * (min - d) * 0.5; this.pos.z += dz / d * (min - d) * 0.5;
+        const contra = (f.x * dx + f.z * dz) / d * this.speed < -0.5;
+        if (contra && Math.abs(this.speed) > 12 && !(this._bateuT > this.t)) { this._bateuT = this.t + 0.5; this.damage(Math.abs(this.speed) * 2); o.damage(Math.abs(this.speed) * 2); sfx.crash?.(this.pos); }
+        if (contra) this.speed *= 0.5;
+      }
+    }
     // atropela quem está nadando
     if (Math.abs(this.speed) > 6) for (const a of G.actors) if (!a.dead && Math.hypot(a.pos.x - this.pos.x, a.pos.z - this.pos.z) < 3) a.damage(Math.abs(this.speed) * 4, pilot ? G.player : this);
     // balanço na onda + nariz levanta com velocidade
@@ -121,6 +132,19 @@ export function buildPier(x) {
   // dá para andar no píer (chão a 1,45 m)
   (G.world.platforms ||= []).push({ x0: x - 2, x1: x + 2, z0, z1, h: 1.45 });
   const boats = [], colors = [0xd81f2a, 0x1f5fd8, 0xf2f2f2, 0x111111, 0xf2b705];
-  for (let i = 0; i < 4; i++) { const b = new Boat(x + (i % 2 ? 5.2 : -5.2), z1 - 6 - Math.floor(i / 2) * 10, Math.PI * (i % 2 ? 1 : 0) * 0 + 0, colors[i % colors.length]); G.cars.push(b); boats.push(b); }
+  for (let i = 0; i < 4; i++) { const b = new Boat(x + (i % 2 ? 5.2 : -5.2), z1 - 6 - Math.floor(i / 2) * 10, 0, colors[i % colors.length]); G.cars.push(b); boats.push(b); VAGAS.push({ x: b.pos.x, z: b.pos.z, cor: colors[i % colors.length], barco: b, semT: 0 }); }
   return { x, z0, z1, boats };
 }
+// [battle] lancha afundada (destruída) volta amarrada no píer depois de um tempo, longe da vista do jogador
+const VAGAS = [];
+setInterval(() => {
+  if (!G.started || G.paused || G.interior || !G.cars) return;
+  const P = G.player?.inCar ? G.player.inCar.pos : G.player?.pos; if (!P) return;
+  for (const V of VAGAS) {
+    const b = V.barco; if (b && G.cars.includes(b) && !b.wreck) { V.semT = 0; continue; }
+    if ((V.semT += 5) < 60) continue;
+    if (Math.hypot(P.x - V.x, P.z - V.z) < 90 || G.noCampoDeVisao?.(V.x, V.z, 300)) continue;
+    if (G.cars.some(c => c.boat && !c.wreck && Math.hypot(c.pos.x - V.x, c.pos.z - V.z) < 4)) continue;
+    V.semT = 0; V.barco = new Boat(V.x, V.z, 0, V.cor); G.cars.push(V.barco);
+  }
+}, 5000);

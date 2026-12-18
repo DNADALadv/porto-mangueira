@@ -111,6 +111,7 @@ function capeStep(m, speed, flyingK) {
 function setHero(on, skin = 'trovao') {
   const P = G.player; if (!P) return;
   if (on && H.on && H.skin !== skin) setHero(false, H.skin); // troca de skin: desliga a anterior antes
+  if (on) G.efk?.tocar?.('aura', P.pos.clone(), 1, { seguir: P.model?.root?.isObject3D ? P.model.root : P.model?.isObject3D ? P.model : undefined }); // [chefe] virar herói com aura
   H.on = on; H.skin = on ? skin : null; costume(P.model, on && skin === 'trovao');
   G.formaDragao?.(on && skin !== 'trovao' ? skin : null); // nemesis / fogo / montaria: o corpo vira dragão (herois.js)
   if (!on) { stopFly(P); endSwing(P); stopBeam(P); G.pararFogo?.(); }
@@ -159,7 +160,7 @@ function flyUpdate(P, dt) {
   P.fv.lerp(_w, 1 - Math.exp(-dt * (turbo ? 1.5 : 2.6)));
   const sp = P.fv.length();
   // estrondo sônico ao passar de ~200 km/h
-  if (sp > 55 && !P.sonic) { P.sonic = true; G.shake = Math.max(G.shake || 0, 0.7); sfx.boom?.(0.6, P.pos.clone()); burst(1.2, 120, 0.6, 'lowpass', 40); const back = P.fv.clone().normalize().multiplyScalar(-1); for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, rv = new V(Math.cos(a), Math.sin(a), 0); rv.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V(0, 0, 1), back)); FX.smoke({ pos: P.pos.clone().add(new V(0, 1, 0)), vel: rv.multiplyScalar(14).addScaledVector(back, 3), color: 0xffffff, size: 0.9, endSize: 3, life: 0.7, alpha: 0.5, drag: 2.5 }); } }
+  if (sp > 55 && !P.sonic) { P.sonic = true; G.efk?.tocar?.('onda', P.pos.clone(), 1.2); G.shake = Math.max(G.shake || 0, 0.7); sfx.boom?.(0.6, P.pos.clone()); burst(1.2, 120, 0.6, 'lowpass', 40); const back = P.fv.clone().normalize().multiplyScalar(-1); for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, rv = new V(Math.cos(a), Math.sin(a), 0); rv.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V(0, 0, 1), back)); FX.smoke({ pos: P.pos.clone().add(new V(0, 1, 0)), vel: rv.multiplyScalar(14).addScaledVector(back, 3), color: 0xffffff, size: 0.9, endSize: 3, life: 0.7, alpha: 0.5, drag: 2.5 }); } }
   if (sp < 40) P.sonic = false;
   P.pos.addScaledVector(P.fv, dt);
   P.pos.y = Math.min(P.pos.y, 950);
@@ -316,7 +317,7 @@ function superSoco(P) {
   P.yaw = Math.atan2(f.x, f.z); playClip(m, Math.random() < 0.5 ? 'Cross' : 'Jab', 0.08, 1.4);
   const c = P.pos.clone().addScaledVector(f, 1.6).setY(P.pos.y + 1.2);
   burst(0.35, 160, 0.9, 'lowpass'); burst(0.12, 1800, 0.4);
-  G.shake = Math.max(G.shake || 0, 0.45);
+  G.shake = Math.max(G.shake || 0, 0.45); G.efk?.tocar?.('golpe', c, 1); // [chefe] efeito Effekseer
   for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2; FX.smoke({ pos: c.clone(), vel: new V(Math.cos(a) * 9, rand(-0.5, 1), Math.sin(a) * 9).addScaledVector(f, 6), color: 0xcfefff, size: 0.4, endSize: 1.6, life: 0.45, alpha: 0.55, drag: 3 }); }
   let acertou = false;
   for (const a of G.actors) {

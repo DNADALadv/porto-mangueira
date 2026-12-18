@@ -87,7 +87,7 @@ function fireMarks() {
       const head = headPos(a), origin = P.pos.clone().setY(P.pos.y + 1.5);
       const dir = head.clone().sub(origin).normalize();
       P.yaw = Math.atan2(dir.x, dir.z); P.aimT = 1;
-      const sp = W.spread, hp0 = a.hp; W.spread = 0; shoot(P, origin, dir, id); W.spread = sp; // Dead Eye não erra
+      const hp0 = a.hp; W._tiro = 0; shoot(P, origin, dir, id); // Dead Eye não erra (espalhamento zero só neste tiro)
       // é sempre tiro na cabeça: sem o patch do weapons.js (que já multiplica), aplica o bônus aqui
       if (!a.dead && a.hp < hp0 && !(a._hitDir && a._hitDir.t === G.t && a._hitDir.head)) a.damage((W.dmg || 30) * ((W.head ?? 2.5) - 1), P);
       G.muzzleFlash?.(origin.clone().addScaledVector(dir, 0.8), id);

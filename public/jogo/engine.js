@@ -118,7 +118,14 @@ export function initEngine(container) {
   // [celular] o three.js atual só funciona com WebGL 2: sem ele, explica em português em vez de tela preta
   const semGL = 'Seu aparelho ou navegador não tem <b>WebGL 2</b>, que o Battle Boys precisa para rodar.<br><br>Atualize o navegador (Chrome, ou Safari do iOS 15 ou mais novo) e tente de novo.<br>No PC: ative a <i>aceleração de hardware</i> nas configurações do navegador.';
   try { const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw 0; t.getExtension('WEBGL_lose_context')?.loseContext(); } // (libera o contexto de teste: o iOS tem limite de contextos)
-  catch { avisoTela(semGL); throw new Error('WebGL 2 indisponível'); }
+  catch {
+    // [estabilidade] logo depois de uma perda de contexto (placa de vídeo ocupada / abas demais) o navegador às vezes recusa
+    // o WebGL por alguns segundos: antes aparecia "seu aparelho não tem WebGL 2" para sempre. Agora tenta de novo até 3x.
+    let tent = 0; try { tent = +sessionStorage.getItem('bb_tentGL') || 0; } catch {}
+    if (tent < 3 && (+sessionStorage.getItem('bb_perdas') || 0) > 0) { try { sessionStorage.setItem('bb_tentGL', String(tent + 1)); } catch {} avisoTela('Recarregando gráficos…', true); setTimeout(() => location.reload(), 4000); throw new Error('WebGL 2 ocupado; tentando de novo'); }
+    avisoTela(semGL); throw new Error('WebGL 2 indisponível');
+  }
+  try { sessionStorage.removeItem('bb_tentGL'); } catch {}
   let renderer;
   // [celular] antisserrilhado do próprio aparelho (MSAA): nas placas de celular (Mali/Adreno/Apple) ele é quase de graça,
   // e no celular o pós-processamento (FXAA) fica desligado
@@ -663,7 +670,7 @@ export const sfx = {
 // motor do carro: um oscilador contínuo que muda de tom com a velocidade
 let eng;
 export function engineSound(on, speed = 0) {
-  if (BUF.motor) { setLoop('motor', on ? 0.22 + Math.min(0.25, Math.abs(speed) / 160) : 0, 0.55 + Math.abs(speed) / 38); return; }
+  if (BUF.motor) { const ic = G.player?.inCar, rate = ic?._rpm != null ? 0.55 + ic._rpm * 0.85 + (ic._marchaN || 1) * 0.04 : 0.55 + Math.abs(speed) / 38; setLoop('motor', on ? 0.22 + Math.min(0.25, Math.abs(speed) / 160) : 0, rate); return; }
   try {
     const c = ac();
     if (!eng) {

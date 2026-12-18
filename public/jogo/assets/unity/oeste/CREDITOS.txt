@@ -1,0 +1,18 @@
+Vila Rio Seco (velho oeste) — modelos do Sketchfab, todos CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+vindos do projeto Unity OpenWorldGame (CREDITOS.md). Otimizados (texturas 512 webp + Draco).
+vila.glb        "Western City" — daspanjo (modelo 2c6b404ab51a4fdeb47b991a936f29dd)
+saloon.glb      "Wild West" — ruslans3d (08f4a20310434aeab6a3eab24bc10524)
+banco.glb       "Old Western Bank With Interior" — Elvair Lima (e55eb272bc1440bf93e5dc10ccf73698)
+armazem.glb     "General Store" — sixpence (9ddf3d7402c64543a820cecebcc639b2)
+casinha.glb     "Wild West small wooden house scene" — ta.holovan (f9cff9ae1bd245e79cdcd75ea5fe165f)
+estabulo.glb    "Horse stable" — ta.holovan (c510f246b5b44027b4fa52f44982aa73)
+carroca.glb     "Wild West - Carriage" — ta.holovan (fa88f19121de41c0aa2a74c6d20ef95b)
+celeiro.glb     "Old wooden barn" — Elizabeth Watts (4887c7e3de244a9db3eb5b4974418b1b)
+casa_velha.glb  "Old House Wooden Enterable" — YadroGames (7f496b3002d24341a618408cb8221e8c)
+casa_eua.glb    "Countryside Home in USA" — deerdesign.vn (6b456f3c136a462ba1b4147dde93df2a)
+cabana_int.glb  "Log Cabin Interior" — ollimoisio (b53e349e8e0e4714b4a40c02e9a411c9)
+cabana.glb      "Log Cabin (Free Download)" — Kless (2657189dbdff49fdb20ba33d6ebd5c52)  [convertido, não usado: 130k triângulos]
+caixadagua.glb  "Low Poly Western Watertower" — staticcc (b62fd3f5aa4541b78065fe56565d88f8)
+feno.glb        "Hay bales" — Abby Crawford (9a9f28d0e59a43e49d860912c47b8767)
+moinho/poco/poste.glb "Desert Western Village Town Modular" — Marcel_022 (7dd263a780454eb4b91a2de0a4d6cf98)
+mesa/sofa.glb   "Day 5. Final: The Western Saloon" — Olyona Kuznetsova (eae41b9840fd4b60b6dbc64c77cb4caf)

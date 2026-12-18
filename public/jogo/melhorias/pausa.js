@@ -25,7 +25,7 @@ function estatisticas() {
   const el = $('pzStats'); if (!el) return;
   const s = G.stats || {}, min = Math.floor((performance.now() - t0) / 60000);
   const tempo = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
-  el.innerHTML = `<div><b>R$ ${Math.floor(G.money || 0).toLocaleString('pt-BR')}</b>dinheiro</div><div><b>${s.kills || 0}</b>abates</div><div><b>${s.deaths || 0}</b>mortes</div><div><b>${tempo}</b>jogando</div>`;
+  el.innerHTML = `<div><b>R$ ${Math.floor(G.money || 0).toLocaleString('pt-BR')}</b>dinheiro</div><div><b>${s.kills || 0}</b>abates</div><div><b>${s.deaths || 0}</b>mortes</div><div><b>${tempo}</b>jogando</div>` + (G.missoes?.diario ? `<button class="pz-diario" style="grid-column:1/-1;margin-top:8px;padding:10px;font-weight:800;cursor:pointer" onclick="G.missoes.diario()">📜 DIÁRIO DE MISSÕES (F2)</button>` : '');
 }
 
 // ---------------------------------------------------------------- CONTROLES: os mesmos da tela inicial
@@ -45,18 +45,18 @@ function rapidas() {
     ['camera', '🎥 Câmera', G.fp ? '1ª PESSOA' : '3ª PESSOA'],
     ['qualidade', '🎨 Gráficos', NOME_Q[S.qualidade] || String(S.qualidade || '').toUpperCase()],
     ['minimapa', '🗺️ Minimapa', S.mostrarMinimapa ? 'VISÍVEL' : 'ESCONDIDO'],
-    ['presentes', '🎁 Tabela de presentes', document.getElementById('legend')?.classList.contains('hide') ? 'ESCONDIDA' : 'VISÍVEL'],
+    ['presentes', '🎁 Tabela de presentes', G.legenda?.nome?.() || 'COMPLETA'],
     ['fps', '📈 Mostrar FPS', S.mostrarFps ? 'SIM' : 'NÃO'],
   ];
   el.innerHTML = itens.map(([k, n, v]) => `<button data-k="${k}"><span>${n}</span><b>${v}</b></button>`).join('');
 }
 function trocar(k) {
   const S = G.settings || {};
-  if (k === 'som') setVolume(G.muted ? 0.5 : 0);
+  if (k === 'som') setVolume(G.muted ? 1 : 0); // mesmo valor da tecla K
   if (k === 'camera') { G.fp = !G.fp; G.camPitch = G.fp ? 0 : 0.25; }
   if (k === 'qualidade') { S.qualidade = QUALITY[(QUALITY.indexOf(S.qualidade) + 1) % QUALITY.length]; saveSettings(); applyQuality(); }
   if (k === 'minimapa') { S.mostrarMinimapa = !S.mostrarMinimapa; saveSettings(); const m = $('minimap'); if (m) m.style.display = S.mostrarMinimapa ? '' : 'none'; }
-  if (k === 'presentes') $('legend')?.classList.toggle('hide');
+  if (k === 'presentes') { if (G.legenda) G.legenda.ciclo(); else $('legend')?.classList.toggle('hide'); } // completa → compacta → escondida
   if (k === 'fps') { S.mostrarFps = !S.mostrarFps; saveSettings(); const f = $('fps'); if (f) f.style.display = S.mostrarFps ? '' : 'none'; }
   rapidas();
 }

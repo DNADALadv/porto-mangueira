@@ -59,11 +59,13 @@ function trUpdate() {
 // ---------------------------------------------------------------- 3. mouse cru (sem aceleração do sistema)
 const _lock = Element.prototype.requestPointerLock;
 Element.prototype.requestPointerLock = function (opts) {
-  if (G.settings?.mouseCru === false) return _lock.call(this, opts);
+  // [battle] falha do travamento (aba sem foco, "pointer lock pending", WrongDocumentError) não vira erro solto no console
+  const calar = p => (p && typeof p.catch === 'function' ? p.catch(() => {}) : p);
+  if (G.settings?.mouseCru === false) return calar(_lock.call(this, opts));
   let r;
-  try { r = _lock.call(this, { ...(opts || {}), unadjustedMovement: true }); } catch { return _lock.call(this, opts); }
+  try { r = _lock.call(this, { ...(opts || {}), unadjustedMovement: true }); } catch { try { return calar(_lock.call(this, opts)); } catch { return undefined; } }
   // navegador sem suporte: tenta de novo do jeito normal
-  if (r && typeof r.catch === 'function') return r.catch(err => (err?.name === 'NotSupportedError' ? _lock.call(this, opts) : Promise.reject(err)));
+  if (r && typeof r.catch === 'function') return r.catch(err => (err?.name === 'NotSupportedError' ? calar(_lock.call(this, opts)) : undefined));
   return r;
 };
 

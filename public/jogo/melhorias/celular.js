@@ -432,8 +432,9 @@ function css() {
   body.toque #help-box:not(.show) { transform: translate(-50%, 6px); }
   body.toque #help-box kbd { padding: 0 5px; }
   body.toque #mpList { top: calc(92px + env(safe-area-inset-top)) !important; right: calc(10px + env(safe-area-inset-right)) !important; font-size: 10px !important; }
-  body.toque #zone { left: 0; right: 0; bottom: auto; top: 24%; text-align: center; font-size: 20px; }
-  body.toque #announce { top: 16%; width: 70vw; } body.toque #announce .t { font-size: 28px; -webkit-text-stroke: 1px #000; } body.toque #announce .s { font-size: 13px; }
+  body.toque #zone { left: 0; right: 0; bottom: auto; top: 38%; text-align: center; font-size: 20px; }
+  body.toque #announce { top: 22%; width: 70vw; } /* [hud] abaixo do feed (que fica no topo central no celular) */
+  body.toque #mpList span, body.toque #mpList small, body.toque #mpList br { display: none; } /* [hud] só a linha "ONLINE • N jogando": a lista inteira descia por cima dos botões */ body.toque #announce .t { font-size: 28px; -webkit-text-stroke: 1px #000; } body.toque #announce .s { font-size: 13px; }
   body.toque #boss { width: 46vw; top: 44px; } body.toque #bossName { font-size: 12px; } body.toque #boss .bb { height: 10px; }
   body.toque #wheel { transform: scale(.55); }
   body.toque #fps { left: calc(8px + env(safe-area-inset-left)); right: auto; bottom: auto; top: calc(116px + env(safe-area-inset-top)); font-size: 11px; }

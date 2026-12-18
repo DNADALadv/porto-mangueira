@@ -37,9 +37,9 @@ function placeSeated(m, veh, pos, yaw, extraYaw = 0) {
 
 // ---------------------------------------------------------------- CARONA (G)
 addEventListener('keydown', e => {
-  if (e.code !== 'KeyG' || e.repeat || !G.started || G.paused || G.shopOpen) return;
+  if (e.code !== 'KeyG' || e.repeat || !G.started || G.paused || G.shopOpen || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName || '')) return; // [online3] digitando no chat não pega carona
   const P = G.player; if (!P || P.dead || P.inCar || P.ride) return;
-  if (P.carona) return descer(P);
+  if (P.carona) { descer(P); e.stopImmediatePropagation(); return; } // [online3] descer não aciona também o ônibus (G do main.js)
   let best = null, bd = 4.2;
   for (const p of peers().values()) { if (!p.veh || !p.tgt?.v) continue; const d = Math.hypot(p.pos.x - P.pos.x, p.pos.z - P.pos.z); if (d < bd) { bd = d; best = p; } }
   if (best) { P.carona = best.id; G.announce?.('🚗 DE CARONA COM ' + best.name.toUpperCase(), 'G desce • segure o clique para atirar pela janela', best.color); sfx.click?.(); e.stopImmediatePropagation(); }
@@ -74,7 +74,7 @@ Player.prototype.update = function (dt) {
 
 // ---------------------------------------------------------------- estado extra que vai para a rede
 G.mpExtra = () => {
-  const P = G.player, out = { fl: !!P?.flying, hero: !!G.heroi?.on };
+  const P = G.player, out = { fl: !!P?.flying, hero: !!G.heroi?.on, sk: G.heroi?.on ? String(G.heroi.skin || '') : null };
   if (P?.carona) out.cr = P.carona;
   if (souAnfitriao()) { out.dt = +(G.dayTime || 0).toFixed(4); out.rn = G.raining ? 1 : 0; }
   return out;
@@ -182,7 +182,7 @@ async function alternarMic() {
     G.announce?.(micOn ? '🎙️ MICROFONE LIGADO' : '🔇 MICROFONE DESLIGADO', micOn ? 'seus amigos ouvem você (mais alto perto)' : 'aperte I para falar de novo', micOn ? '#30d158' : '#aaa');
   } catch (e) { G.announce?.('🎙️ SEM MICROFONE', 'o navegador não deixou usar o microfone', '#ff6b6b'); console.warn('[voz]', e); }
 }
-addEventListener('keydown', e => { if (e.code === 'KeyI' && !e.repeat && G.started && !G.paused && !G.shopOpen) alternarMic(); });
+addEventListener('keydown', e => { if (e.code === 'KeyI' && !e.repeat && G.started && !G.paused && !G.shopOpen && !G.chatOpen && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName || '')) alternarMic(); });
 // liga/desliga conexões conforme os amigos entram e saem; posiciona as vozes no espaço
 let vozT = 0;
 onFrame(dt => {
@@ -201,6 +201,6 @@ onFrame(dt => {
     if (o.gain) o.gain.gain.value = G.muted ? 0 : 1.6 * (G.settings?.volumeGeral ?? 0.8) / 0.8; // voz respeita o mudo (K) e o volume geral
     // falando: o nome dele ganha um 🔊
     o.an.getByteTimeDomainData(o.buf); let s = 0; for (const v of o.buf) s = Math.max(s, Math.abs(v - 128));
-    const talk = s > 10; if (talk !== o.talk) { o.talk = talk; p.label?.material && (p.label.material.opacity = talk ? 1 : 0.85); if (talk && !o.warned) { o.warned = true; G.feed?.(`🔊 <b>${String(p.name ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}</b> está falando (aperte I para responder)`, 'chat'); } }
+    const talk = s > 10; if (talk !== o.talk) { o.talk = talk; p.falando = talk; /* [online3] não mexe mais na opacidade do rótulo: o material é compartilhado entre rótulos iguais */ if (talk && !o.warned) { o.warned = true; G.feed?.(`🔊 <b>${String(p.name ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}</b> está falando (aperte I para responder)`, 'chat'); } }
   }
 });

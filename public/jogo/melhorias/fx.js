@@ -85,7 +85,7 @@ export function goreLevel() { const s = G.settings?.sangue; return s === 'deslig
 // aproveitamos para avisar os outros módulos (o ragdoll usa para jogar as pessoas para longe)
 const _boom = sfx.boom;
 sfx.boom = function (vol, pos) {
-  if (pos) { G._blast = { pos: pos.clone ? pos.clone() : new THREE.Vector3(pos.x, pos.y, pos.z), t: G.t }; bus.emit('blast', G._blast); }
+  if (pos) { G._blast = { pos: pos.clone ? pos.clone() : new THREE.Vector3(pos.x, pos.y, pos.z), t: G.t, direto: !!G._explosaoDireta }; bus.emit('blast', G._blast); }
   return _boom.apply(this, arguments);
 };
 // gancho chamado pelo engine.js (patch opcional): troca a bola de fogo de esferas pela explosão nova

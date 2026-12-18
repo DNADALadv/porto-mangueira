@@ -46,7 +46,7 @@ function prop(root, id, x, z, ry = 0, s = 1, y = 0, solid = true) {
   const g = ASSETS.gltf[id]; if (!g) return null;
   if (FIT[id]) { if (!fitCache[id]) { const bb = new THREE.Box3().setFromObject(g.scene); fitCache[id] = FIT[id] / (bb.max.y - bb.min.y); } s *= fitCache[id]; }
   const o = g.scene.clone(true); o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s);
-  o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (m.geometry) m.geometry.userData.shared = true; } }); // [battle] malha do cache: não destruir ao sair
+  o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (m.geometry) m.geometry.userData.shared = true; for (const mm of [m.material].flat()) if (mm) mm.userData.shared = true; } }); // [battle] malha do cache: não destruir ao sair
   root.add(o);
   if (solid) { o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o); col(root, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y); }
   return o;
@@ -174,7 +174,7 @@ const BUILD = {
     // painel de armas na parede do fundo
     const board = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 0.06), new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.8 })); board.position.set(IX, 1.9, IZ - 4.95); root.add(board);
     ['pistola', 'smg', 'escopeta', 'metralhadora', 'sniper', 'lanca'].forEach((id, i) => {
-      const g = buildWeaponModel(id); g.scale.setScalar(1.7); g.rotation.y = -Math.PI / 2; g.position.set(IX - 4 + (i % 3) * 4 - 0.8, 2.4 - Math.floor(i / 3) * 0.9, IZ - 4.85); root.add(g);
+      const g = buildWeaponModel(id); g.traverse(m => { if (m.isMesh) { if (m.geometry) m.geometry.userData.shared = true; for (const mm of [m.material].flat()) if (mm) mm.userData.shared = true; } }); g.scale.setScalar(1.7); g.rotation.y = -Math.PI / 2; g.position.set(IX - 4 + (i % 3) * 4 - 0.8, 2.4 - Math.floor(i / 3) * 0.9, IZ - 4.85); root.add(g);
     });
     const counter = new THREE.Mesh(new THREE.BoxGeometry(6, 1.05, 1), new THREE.MeshPhysicalMaterial({ color: 0x15171a, roughness: 0.25, metalness: 0.3, clearcoat: 0.8 })); counter.position.set(IX, 0.52, IZ - 2.6); counter.castShadow = counter.receiveShadow = true; root.add(counter);
     const glass = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.03, 0.95), new THREE.MeshPhysicalMaterial({ color: 0x9fd0ff, roughness: 0.02, transmission: 0.6, transparent: true, opacity: 0.4 })); glass.position.set(IX, 1.06, IZ - 2.6); root.add(glass);
@@ -227,6 +227,9 @@ function leave(instant) {
     for (let i = G.cash.length - 1; i >= 0; i--) if (G.cash[i].g.position.x > IX - 100) { G.scene.remove(G.cash[i].g); G.cash.splice(i, 1); }
     G.scene.remove(I.root);
     I.root.traverse(o => { if (o.isMesh && o.geometry && !o.geometry.userData?.shared) o.geometry.dispose?.(); });
+    // [memória] materiais e texturas criados só para este cômodo (antes ficavam presos a cada entrada numa casa/loja)
+    const orig = new Set([...Object.values(ASSETS.tex), ...Object.values(texCache)]);
+    I.root.traverse(o => { if (!o.material) return; for (const m of [o.material].flat()) { if (!m || m.userData?.shared) continue; for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) { const t = m[k]; if (t?.isTexture && !orig.has(t)) t.dispose(); } m.dispose(); } });
     for (const o of hidden) o.visible = true; hidden = [];
     G.interior = null;
     const d = I.door; P.pos.set(d.x, 0, d.z); P.yaw = d.yawOut; G.camYaw = d.yawOut - Math.PI;

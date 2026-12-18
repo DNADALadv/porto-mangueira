@@ -15,6 +15,7 @@
 // =====================================================================================
 import { G, THREE } from '../engine.js';
 import { Car } from '../vehicles.js';
+import { collideCircle } from '../world.js';
 import { FX, bus, rnd, camDist, floorAt } from './fx.js';
 
 const _v = new THREE.Vector3();
@@ -83,6 +84,7 @@ function wreckStep(c, dt) {
   if (c._fly) {
     const F = c._fly;
     F.vy -= 22 * dt; F.y += F.vy * dt; c.pos.x += F.vx * dt; c.pos.z += F.vz * dt;
+    if (collideCircle(c.pos, c.T.w * 0.5, F.y, true)) { F.vx *= -0.3; F.vz *= -0.3; } // [battle] carcaça voando não entra na parede
     F.rx += F.wx * dt; F.rz += F.wz * dt;
     const gy = floorAt(c.pos.x, c.pos.z, F.y + 1);
     if (F.y <= gy) {

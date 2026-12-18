@@ -44,7 +44,11 @@ function trocarHeli(h) {
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.01, 3), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 })); disc.visible = false;
   g.userData = { body, rotor: dummy(), trot: dummy(), disc, paint: new THREE.MeshStandardMaterial(), real: true };
   body.add(g.userData.rotor, g.userData.trot, disc);
-  if (r.anims?.length) { const mx = new THREE.AnimationMixer(r.inner); const a = mx.clipAction(r.anims[0]); a.play(); g.userData.mixer = mx; g.userData.lastRot = 0; }
+  if (r.anims?.length) {
+    // [battle] só as trilhas de peças que ainda existem (as de cenário foram tiradas; antes enchia o console de avisos)
+    const clip = r.anims[0].clone(); clip.tracks = clip.tracks.filter(t => r.inner.getObjectByName(THREE.PropertyBinding.parseTrackName(t.name).nodeName));
+    if (clip.tracks.length) { const mx = new THREE.AnimationMixer(r.inner); mx.clipAction(clip).play(); g.userData.mixer = mx; g.userData.lastRot = 0; }
+  }
   g.position.copy(old.position); g.rotation.copy(old.rotation);
   G.scene.remove(old); G.scene.add(g); h.model = g; h._real = true;
   return true;
@@ -91,7 +95,7 @@ onFrame(dt => {
   // jet-skis no píer (ao lado das lanchas)
   if (!jetsFeitos && pronto.jetski && G.world) {
     const lanchas = (G.cars || []).filter(c => c.boat && !c.jet && !c.remote);
-    if (lanchas.length) { jetsFeitos = true; for (let i = 0; i < Math.min(3, lanchas.length); i++) { const l = lanchas[i]; criarJetski(l.pos.x + 3.2, l.pos.z + 4, l.yaw); } }
+    if (lanchas.length) { jetsFeitos = true; for (let i = 0; i < Math.min(3, lanchas.length); i++) { const l = lanchas[i], lado = Math.sign(l.pos.x - (G.world.pier?.x ?? l.pos.x - 1)) || 1; criarJetski(l.pos.x + lado * 4.4, l.pos.z, l.yaw); /* [battle] do lado de fora da lancha (antes ficava colado nela e no píer) */ } }
   }
 });
 // rotor do helicóptero real: a animação do modelo acompanha a velocidade do rotor do jogo

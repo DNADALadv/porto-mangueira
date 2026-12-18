@@ -231,7 +231,7 @@ HOOKS.banco = {
     const perto = dist < RAIO && !P.dead;
     if (perto) A.prog = Math.min(1, A.prog + dt / FURO);
     somFuradeira(perto);
-    if (furaSom) furaSom.g.gain.value = G.muted ? 0 : 0.05;
+    if (furaSom) furaSom.g.gain.value = G.muted ? 0 : 0.05 * ((G.settings?.volumeGeral ?? 0.8) / 0.8) * (G.settings?.volumeEfeitos ?? 1); // [hud] segue o volume do menu
     U.cofre.broca.rotation.y += dt * 40;
     if (perto && (A.faiscaT -= dt) <= 0) { A.faiscaT = 0.06; const p = new THREE.Vector3(); U.cofre.broca.getWorldPosition(p); for (let i = 0; i < 2; i++) G.spawnSpark?.(p.clone()); G.shake = Math.max(G.shake || 0, 0.04); }
     barra(A.prog, perto ? `🔩 FURANDO O COFRE ${Math.round(A.prog * 100)}%` : '⚠️ VOLTE PARA O COFRE!', !perto);

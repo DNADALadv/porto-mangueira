@@ -5,6 +5,17 @@ import { HALF, ROAD, STEP, N } from './world.js';
 const $ = id => document.getElementById(id);
 const roadC = i => -HALF + ROAD / 2 + i * STEP;
 const M = { open: false, cx: 0, cz: 0, zoom: 0.6, drag: null, base: null, moved: 0, hover: null };
+G.bigmapView = M; // [missoes] outros módulos leem o centro/zoom do mapa
+// [terreno] relevo infinito em volta (melhorias/terreno.js): imagem de 40 x 40 km (250 m por pixel), refeita se o jogador se afastar 8 km
+const TERR = { c: null, x: 0, z: 0, R: 20000, px: 160 };
+function terrenoMapa(p) {
+  if (!G.terreno?.corMapa) return null;
+  if (TERR.c && Math.hypot(p.x - TERR.x, p.z - TERR.z) < 8000) return TERR;
+  const n = TERR.px, c = TERR.c || document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d');
+  TERR.x = Math.round(p.x / 1000) * 1000; TERR.z = Math.round(p.z / 1000) * 1000; const st = TERR.R * 2 / n;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { x.fillStyle = G.terreno.corMapa(TERR.x - TERR.R + (i + 0.5) * st, TERR.z - TERR.R + (j + 0.5) * st); x.fillRect(i, j, 1, 1); }
+  TERR.c = c; return TERR;
+}
 const DN = { centro: 'CENTRO', comercial: 'BAIRRO COMERCIAL', residencial: 'JARDIM BELA VISTA', porto: 'DISTRITO DO PORTO', orla: 'ORLA DA BAÍA', morro: 'MORRO DO TUCANO' };
 
 // ---------- GPS: rota pelas ruas (grade) ----------
@@ -82,7 +93,7 @@ function setupMouse() {
     }
     M.drag = null; drawBigMap();
   });
-  cv.addEventListener('wheel', e => { e.preventDefault(); const before = toWorld(e.clientX, e.clientY); M.zoom = Math.min(4, Math.max(0.25, M.zoom * (e.deltaY < 0 ? 1.18 : 1 / 1.18))); const after = toWorld(e.clientX, e.clientY); M.cx += before.x - after.x; M.cz += before.z - after.z; drawBigMap(); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const before = toWorld(e.clientX, e.clientY); M.zoom = Math.min(4, Math.max(0.02, /* [terreno] dá para ver o mundo grande */ M.zoom * (e.deltaY < 0 ? 1.18 : 1 / 1.18))); const after = toWorld(e.clientX, e.clientY); M.cx += before.x - after.x; M.cz += before.z - after.z; drawBigMap(); }, { passive: false });
 }
 // clicar perto de uma loja/hospital marca exatamente a porta
 function snapToPlace(w) {
@@ -101,6 +112,10 @@ export function drawBigMap() {
   c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#121a22'; c.fillRect(0, 0, Wd, H);
   // imagem base com zoom
   const k = M.zoom / PX, [ox, oy] = S(-M.base.off, -M.base.off);
+  { const pp = P.inCar ? P.inCar.pos : P.pos, T = !G.interior && terrenoMapa(pp); // [terreno] relevo e estradas de terra fora da cidade
+    if (T) { const [tx, ty] = S(T.x - T.R, T.z - T.R); c.imageSmoothingEnabled = true; c.drawImage(T.c, tx, ty, T.R * 2 * M.zoom, T.R * 2 * M.zoom); }
+    if (G.terreno?.pontosEstradas) { c.strokeStyle = '#c9a66b'; c.lineWidth = Math.max(1.5, 9 * M.zoom); c.lineJoin = 'round';
+      for (const e of G.terreno.pontosEstradas()) { c.beginPath(); for (let i = 0; i < e.x.length; i += 4) { const [X, Y] = S(e.x[i], e.z[i]); i ? c.lineTo(X, Y) : c.moveTo(X, Y); } c.stroke(); } } }
   c.imageSmoothingEnabled = true; c.drawImage(M.base.c, ox, oy, M.base.c.width * k, M.base.c.height * k);
   // rota do GPS
   const p = P.inCar ? P.inCar.pos : G.interior ? G.interior.door : P.pos;
@@ -118,6 +133,7 @@ export function drawBigMap() {
   for (const k2 of G.pickups) icon(k2.x, k2.z, '•', '#30d158', 6);
   for (const a of G.actors) if (!a.dead && a.hostile && !a.inside) icon(a.pos.x, a.pos.z, '', a.K.boss ? '#ff2d55' : '#e53935', a.K.boss ? 9 : 5);
   if (G.lastCar && !G.lastCar.wreck && G.lastCar !== P.inCar) icon(G.lastCar.pos.x, G.lastCar.pos.z, '🚗', '#3a6fd8', 11);
+  for (const q of G.mapaIcones || []) if (q && Number.isFinite(q.x)) icon(q.x, q.z, q.txt ?? '', q.cor || '#ffd60a', 11); // [missoes] ícones de outros módulos
   if (G.waypoint) { const [X, Y] = S(G.waypoint.x, G.waypoint.z); c.fillStyle = '#c86df0'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(X, Y); c.lineTo(X - 10, Y - 22); c.lineTo(X + 10, Y - 22); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(X, Y - 26, 9, 0, Math.PI * 2); c.fill(); c.stroke(); }
   // jogador
   const [PXs, PYs] = S(p.x, p.z), yaw = P.inCar ? P.inCar.yaw : P.yaw;

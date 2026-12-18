@@ -144,6 +144,17 @@ function proximo() {
   loadGLTF('esp_' + key, '/jogo/assets/unity/carros/' + key + '.glb').then(g => { if (g) pronto[key] = true; carregando = false; setTimeout(proximo, 400); });
 }
 let estacionou = false, tIni = 4, base = null;
+// vaga livre mais perto do ponto (sem carro, sem outro especial perto), até maxD metros
+function vagaLivre(p, maxD) {
+  let best = null, bd = maxD;
+  for (const s of G.world?.parking || []) {
+    if (s.car && G.cars.includes(s.car)) continue;
+    const d = Math.hypot(s.x - p.x, s.z - p.z); if (d >= bd) continue;
+    if (G.cars.some(c => Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 5)) continue;
+    best = s; bd = d;
+  }
+  return best;
+}
 onFrame(dt => {
   if (!G.started) return;
   base ||= G.player.pos.clone(); // onde o jogo começa
@@ -154,7 +165,15 @@ onFrame(dt => {
     const lista = ['uno', 'golf', 'jetta', 'tiguan', 'mercedes', 'slk', 'lambo', 'raptor', 'caveirao'];
     for (const k of lista) {
       // [desempenho] espalhados pela cidade (juntos no começo eram 1.750 desenhos por quadro)
-      try { const ang = (lista.indexOf(k) / lista.length) * Math.PI * 2, r = k === 'uno' ? 16 : 70 + Math.random() * 140; /* o Uno fica pertinho do começo */ const q = freePointNear({ x: base.x + Math.cos(ang) * r, z: base.z + Math.sin(ang) * r }, 0, 30); const c = spawnCar('esp_' + k, q.x, q.z, Math.random() * 6); c.especial = true; } catch (e) { console.warn('[especiais]', k, e); }
+      try {
+        const ang = (lista.indexOf(k) / lista.length) * Math.PI * 2, r = k === 'uno' ? 16 : 70 + Math.random() * 140; /* o Uno fica pertinho do começo */
+        const alvo = { x: base.x + Math.cos(ang) * r, z: base.z + Math.sin(ang) * r };
+        // [battle] numa vaga de estacionamento livre (antes caía no meio da rua e o trânsito ficava parado atrás dele)
+        const vaga = vagaLivre(alvo, k === 'uno' ? 45 : 80);
+        const q = vaga || freePointNear(alvo, 0, 30);
+        const c = spawnCar('esp_' + k, q.x, q.z, vaga ? vaga.yaw : Math.random() * 6); c.especial = true;
+        if (vaga) { vaga.car = c; c._vagaEsp = vaga; }
+      } catch (e) { console.warn('[especiais]', k, e); }
     }
   }
 });

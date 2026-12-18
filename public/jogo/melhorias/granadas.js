@@ -29,8 +29,10 @@ function assar(id, gltf) {
   const keep = [];
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
-    if (id === 'katana' && !/^Blade\.001/.test(o.name)) return;   // só uma das katanas (a lâmina com o cabo)
-    if (id === 'granada' && /\.001/.test(o.name)) return;          // o arquivo traz duas granadas: fica a primeira
+    // (o GLTFLoader tira o ponto dos nomes: "Blade.001" vira "Blade001" — antes nenhuma peça batia e a katana ficava invisível
+    //  na mão, e a M67 aparecia em dobro, com a 2ª granada desmontada ao lado)
+    if (id === 'katana' && !/^Blade\.?001/.test(o.name)) return;   // só uma das katanas (a lâmina com o cabo)
+    if (id === 'granada' && /\.?001(_|$)/.test(o.name)) return;     // o arquivo traz duas granadas: fica a primeira
     const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
     keep.push(new THREE.Mesh(geo, o.material));
   });
@@ -67,7 +69,8 @@ function corpoGranada(id) {
   const m = G.armaModelo(id);
   if (m) return m;
   // ainda baixando: esfera verde-oliva / cinza
-  return new THREE.Mesh(new THREE.SphereGeometry(R, 10, 8), new THREE.MeshStandardMaterial({ color: id === 'flashbang' ? 0x6a6e72 : 0x3f4a2c, roughness: 0.6 }));
+  const T = corpoGranada.tmp ||= { geo: new THREE.SphereGeometry(R, 10, 8), flash: new THREE.MeshStandardMaterial({ color: 0x6a6e72, roughness: 0.6 }), m67: new THREE.MeshStandardMaterial({ color: 0x3f4a2c, roughness: 0.6 }) }; // (uma malha só para todas: antes criava geometria e material a cada arremesso e nunca liberava)
+  return new THREE.Mesh(T.geo, id === 'flashbang' ? T.flash : T.m67);
 }
 // arremessa: origin = mão, dir = mira (normalizada). visual = granada de outro jogador (sem dano)
 G.throwGrenade = (shooter, origin, dir, id, visual = false) => {

@@ -1,0 +1,3 @@
+Prédios (Sketchfab, CC BY 4.0) do projeto Unity — convertidos, ainda sem módulo que os use:
+apt505, chicago, nycdwell, nychomes, oldnyc — 99.Miles; kyan — kyantoran; brickshop, oldpack — Fridqeir (Frid.blend);
+brooklynrow, brooklyntwin — B0rn2D13.  (O "Generated NYC City" da Unity é Sketchfab Free Standard e ficou de fora.)

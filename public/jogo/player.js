@@ -6,7 +6,7 @@ import { groundAt, collideCircle, rayBlock, RAY_HIT, terrainH, WATER_Y } from '.
 import { buildHuman, animateHuman } from './actors.js';
 import { posturaHeroi } from './heroi.js';
 import { setHeldWeapon, aimGltfHuman, playClip } from './models.js';
-import { shoot, WEAPONS, WEAPON_ORDER, axeAngle } from './weapons.js';
+import { shoot, WEAPONS, WEAPON_ORDER, axeAngle, rayActor } from './weapons.js';
 import { nearestCar } from './vehicles.js';
 import { updateViewmodel, viewmodelKick, viewmodelMuzzle } from './viewmodel.js';
 
@@ -36,6 +36,9 @@ export class Player {
     G.camYaw = 0; G.camPitch = 0.25;
   }
   get invincible() { return G.t < this.invUntil; }
+  // [combate] mirando com arma de luneta, a pé: a câmera vai para o olho e aproxima (antes só a sniper e só em 1ª pessoa;
+  // em 3ª pessoa o "zoom" era quase nada e a .50/carabina nunca mostravam a mira da luneta)
+  lunetaAtiva() { const W = WEAPONS[this.weapon]; return !!(G.mouse.right && (this.weapon === 'sniper' || W?.luneta) && !this.inCar && !this.ride && !this.dead && !this.swim && !this.hook && !(this.reloading > 0) && !G.shopOpen); }
   give(weapon, ammo) {
     if (this.weapons[weapon] === Infinity) return;
     this.weapons[weapon] = (this.weapons[weapon] || 0) + ammo;
@@ -88,9 +91,10 @@ export class Player {
     if (G.shopOpen) { M.dx = M.dy = 0; this.updateCamera(dt); return; }
     // câmera com o mouse
     const sens = G.settings?.sensibilidade || 1, inv = G.settings?.inverterY ? -1 : 1;
-    G.camYaw -= M.dx * 0.0025 * sens; const zoomSens = G.fp && G.mouse.right ? (this.weapon === 'sniper' ? 0.25 : 0.6) : 1;
+    const lun = this.lunetaAtiva(); // [combate] luneta (fuzil de precisão, .50, carabina) também em 3ª pessoa
+    G.camYaw -= M.dx * 0.0025 * sens; const zoomSens = lun ? 0.25 : G.fp && G.mouse.right ? 0.6 : 1;
     G.camYaw += M.dx * 0.0025 * sens * (1 - zoomSens);
-    G.camPitch = clamp(G.camPitch + M.dy * 0.002 * sens * inv * zoomSens, G.fp ? -1.35 : -0.35, G.fp ? 1.35 : 1.1); M.dx = M.dy = 0;
+    G.camPitch = clamp(G.camPitch + M.dy * 0.002 * sens * inv * zoomSens, G.fp || lun ? -1.35 : -0.35, G.fp || lun ? 1.35 : 1.1); M.dx = M.dy = 0;
     if (M.wheel) { if (!this.inCar || (!this.inCar.heli && !this.inCar.T.tank)) this.switchWeapon(M.wheel > 0 ? 1 : -1); M.wheel = 0; } // [battle] troca de arma dirigindo também
     if (this.dead) { this.model.root.visible = true; updateViewmodel(dt, this, false, false); this.model.body.rotation.x = Math.max(this.model.body.rotation.x - dt * 4, -Math.PI / 2); this.updateCamera(dt); return; }
 
@@ -205,7 +209,7 @@ export class Player {
     const st = Math.sign(Math.sin(this.phase)); if (moving && this.pos.y <= floor + 0.01 && !this.swim && st !== this.lastStep) sfx.step(); this.lastStep = st;
     // rolando no chão depois de pular do carro
     if (this.tumble > 0) { this.tumble -= dt; this.model.body.rotation.x = -Math.sin((0.9 - this.tumble) / 0.9 * Math.PI * 2) * 1.2; }
-    const m = this.model; m.root.position.copy(this.pos); m.root.rotation.y = this.yaw; m.root.visible = !G.fp;
+    const m = this.model; m.root.position.copy(this.pos); m.root.rotation.y = this.yaw; m.root.visible = !G.fp && !lun; // na luneta a câmera fica no olho
     const sw = this.swim ? 1 : 0; m.body.rotation.x += ((sw ? 1.3 : this.diving ? 1.35 : 0) - m.body.rotation.x) * Math.min(1, dt * (this.diving ? 4 : 6)); m.body.position.y += ((sw ? 0.95 : 0) - m.body.position.y) * Math.min(1, dt * 6);
     if (sw) m.body.rotation.z = Math.sin(this.phase * 0.5) * 0.18 * (moving ? 1 : 0.3); else if (m.body.rotation.z) m.body.rotation.z *= 0.8; // rola o corpo a cada braçada
     if (m.parts?.gun) m.parts.gun.visible = !sw && m.heldWeapon && m.heldWeapon !== 'soco';
@@ -309,7 +313,7 @@ export class Player {
     let t = rayBlock(from, dir, 300); if (!isFinite(t)) t = 300;
     if (dir.y < -0.001) { const tg = (from.y - groundAt(from.x + dir.x * 20, from.z + dir.z * 20, from.y)) / -dir.y; if (tg > 0 && tg < t) t = tg; }
     const sph = (x, y, z, r) => { const ox = from.x - x, oy = from.y - y, oz = from.z - z, b = ox * dir.x + oy * dir.y + oz * dir.z, cc = ox * ox + oy * oy + oz * oz - r * r, h = b * b - cc; if (h < 0) return Infinity; const tt = -b - Math.sqrt(h); return tt > 2 ? tt : Infinity; };
-    for (const a of G.actors) if (!a.dead) { const s = a.K.scale || 1; t = Math.min(t, sph(a.pos.x, a.pos.y + (a.model?.height || 1.7) * 0.55 * s, a.pos.z, Math.max(0.45, a.radius * 1.1))); }
+    for (const a of G.actors) if (!a.dead && a.model) { const ta = rayActor(from, dir, a); if (ta > 2 && ta < t) t = ta; } // [combate] mesma forma do tiro (cápsula): mirar na cabeça converge na cabeça
     for (const v of G.cars) if (v !== this.inCar && !v.wreck) t = Math.min(t, sph(v.pos.x, v.pos.y + 0.8, v.pos.z, v.radius * 0.7));
     for (const pr of G.mp?.list?.() || []) if (!pr.dead) t = Math.min(t, sph(pr.pos.x, pr.pos.y + 1.1, pr.pos.z, 0.6));
     return from.addScaledVector(dir, Math.max(t, 2));
@@ -336,7 +340,7 @@ export class Player {
     if (this._lp && dt > 0) { let v = this._lp.distanceTo(pp) / dt; if (v > 120) v = this.spd3 || 0; this.spd3 = (this.spd3 || 0) + (Math.min(v, 80) - (this.spd3 || 0)) * Math.min(1, dt * 4); }
     (this._lp ||= new THREE.Vector3()).copy(pp);
     const fast = c ? 0 : Math.max(0, (this.spd3 || 0) - 9);
-    if (G.fp) return this.updateFpCamera(dt);
+    if (G.fp || (!c && this.lunetaAtiva())) return this.updateFpCamera(dt);
     cam.near = 0.15; G.scoped = false;
     const target = c ? c.pos.clone().setY(c.camY ?? (c.pos.y + (c.T.tank ? 3 : 1.8))) : this.pos.clone().setY(this.pos.y + 1.9);
     const IB = G.interior?.root?.userData.box;
@@ -391,8 +395,8 @@ export class Player {
     const rec = (G.recoil || 0); G.recoil = Math.max(0, rec - dt * 0.5);
     cam.lookAt(eye.clone().add(dir).add(new THREE.Vector3(0, rec * 2.2, 0)));
     const baseFov = G.settings?.fov || 68;
-    const scoped = !c && G.mouse.right && this.weapon === 'sniper';
-    const fovWant = scoped ? 14 : !c && G.mouse.right ? baseFov - 22 : c ? baseFov + 6 + Math.min(14, Math.abs(c.speed) * 0.25) : baseFov + 4;
+    const scoped = !c && this.lunetaAtiva();
+    const fovWant = scoped ? (WEAPONS[this.weapon]?.luneta || 14) : !c && G.mouse.right ? baseFov - 22 : c ? baseFov + 6 + Math.min(14, Math.abs(c.speed) * 0.25) : baseFov + 4;
     cam.fov += (fovWant - cam.fov) * Math.min(1, dt * (scoped ? 14 : 8)); cam.updateProjectionMatrix();
     G.scoped = scoped;
   }

@@ -219,22 +219,60 @@ function addSkid(x, z, yaw) {
   skidMesh.instanceMatrix.needsUpdate = true;
 }
 
+// [direção] fim de cada marcha (fração da velocidade máxima): 5 marchas no carro, 6 na moto
+const MARCHAS = [0, 0.2, 0.38, 0.57, 0.78, 1.01], MARCHAS_MOTO = [0, 0.15, 0.3, 0.46, 0.62, 0.8, 1.01];
 const BLOB = {};
 const USE_KENNEY = false;
 // [desempenho] "tem alguém na frente?" sem criar listas a cada subpasso (antes: filter/map/concat por carro, várias vezes por quadro).
 // Laço simples com distância ao quadrado; o resultado vale por 0,15 s (guardado em car._blocked)
 const _ahead = new THREE.Vector3(), R_BLOQ2 = 4.5 * 4.5;
-function bloqueadoNaFrente(car, ax, az, jog) {
+function bloqueadoNaFrente(car, ax, az, jog, ignora = null) {
   const t = G.t || 0;
   if (car._tBlk !== undefined && t >= car._tBlk && t - car._tBlk < 0.15) return car._blocked;
-  car._tBlk = t;
+  car._tBlk = t; car._blkBy = null;
   let b = !!jog && (jog.x - ax) ** 2 + (jog.z - az) ** 2 < R_BLOQ2;
+  if (b && G.player.inCar && jog === G.player.inCar.pos) car._blkBy = G.player.inCar;
   if (!b) for (const c of G.cars) {
-    if (c === car || c.falling || c.air) continue;
+    if (c === car || c === ignora || c.falling || c.air) continue;
     const dx = c.pos.x - ax, dz = c.pos.z - az;
-    if (dx * dx + dz * dz < R_BLOQ2) { b = true; break; }
+    if (dx * dx + dz * dz < R_BLOQ2) { b = true; car._blkBy = c; break; }
   }
   return (car._blocked = b);
+}
+// [colisão] separação entre dois retângulos girados (teorema do eixo separador). Devolve a normal (de b para a) e quanto
+// entraram um no outro, ou null se não se tocam. dx,dz = a.pos - b.pos
+const _SEP = { nx: 0, nz: 0, pen: 0 };
+function sepCaixas(a, b, dx, dz) {
+  const fa = [Math.sin(a.yaw), Math.cos(a.yaw)], fb = [Math.sin(b.yaw), Math.cos(b.yaw)];
+  const ha = [a.T.w / 2, a.T.l / 2 - 0.05], hb = [b.T.w / 2, b.T.l / 2 - 0.05];
+  let best = Infinity, bx = 0, bz = 0;
+  for (const [ux, uz] of [[fa[1], -fa[0]], fa, [fb[1], -fb[0]], fb]) { // lado e frente de cada um
+    const ra = ha[0] * Math.abs(fa[1] * ux - fa[0] * uz) + ha[1] * Math.abs(fa[0] * ux + fa[1] * uz);
+    const rb = hb[0] * Math.abs(fb[1] * ux - fb[0] * uz) + hb[1] * Math.abs(fb[0] * ux + fb[1] * uz);
+    const d = dx * ux + dz * uz, ov = ra + rb - Math.abs(d);
+    if (ov <= 0) return null;
+    if (ov < best) { best = ov; const s = d < 0 ? -1 : 1; bx = ux * s; bz = uz * s; }
+  }
+  _SEP.nx = bx; _SEP.nz = bz; _SEP.pen = best; return _SEP;
+}
+// [trânsito] obstáculo parado na faixa (carro largado, destroço, carro da live, carro do jogador parado): dá para contornar
+// (um carro do trânsito parado no meio de uma ultrapassagem também conta: quem vem de frente contorna e ninguém fica travado)
+const obstaculoParado = o => !!o && !o.chase && (o.wreck || (Math.abs(o.speed || 0) < 0.6 && (o.driver !== 'npc' || (o.desvio && o.blockT > 1.5))));
+// a contramão está livre na frente (ninguém vindo nos próximos ~40 m)?
+function contramaoLivre(car, L, alvo) {
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  for (const o of G.cars) {
+    if (o === car || o.falling || o.air || obstaculoParado(o)) continue;
+    const dx = o.pos.x - car.pos.x, dz = o.pos.z - car.pos.z, ao = dx * fx + dz * fz;
+    // quem vem de frente precisa de mais espaço (a ultrapassagem leva ~3 s e ele chega a 13 m/s)
+    const vindo = (Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz) * (o.speed || 0) < -1;
+    if (ao < -4 || ao > (vindo ? 95 : 42)) continue;
+    const lat = L.axis === 'x' ? o.pos.x : o.pos.z;
+    if (Math.abs(lat - alvo) < 3.2) return false;
+  }
+  const P = G.player.inCar ? null : G.player.pos;
+  if (P) { const dx = P.x - car.pos.x, dz = P.z - car.pos.z, ao = dx * fx + dz * fz; if (ao > -2 && ao < 20 && Math.abs((L.axis === 'x' ? P.x : P.z) - alvo) < 2.5) return false; }
+  return true;
 }
 export class Car {
   constructor(type, x, z, yaw = 0, opts = {}) {
@@ -351,14 +389,27 @@ export class Car {
       const L = this.lane, want = L.axis === 'x' ? (L.dir > 0 ? 0 : Math.PI) : (L.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
       // [sirene] viatura do jogador com a sirene ligada logo atrás: encosta 2,6 m para a beira da pista e quase para
       const enc = G.sireneEncosta ? G.sireneEncosta(this) : 0, beira = enc * 2.6;
-      const off = L.axis === 'x' ? this.pos.x - (L.c + Math.cos(want) * beira) : this.pos.z - (L.c - Math.sin(want) * beira);
-      const corr = clamp(off * (enc ? 0.25 : 0.08), -0.5, 0.5) * (L.axis === 'x' ? -L.dir : L.dir);
+      // [trânsito] contornando um obstáculo parado: usa a contramão (meio da rua fica a 4 m da faixa)
+      const D = this.desvio, meio = L.axis === 'x' ? L.c - 4 * L.dir : L.c + 4 * L.dir, ds = D ? (meio - L.c) * 1.75 : 0;
+      const off = L.axis === 'x' ? this.pos.x - (L.c + ds + Math.cos(want) * beira) : this.pos.z - (L.c + ds - Math.sin(want) * beira);
+      const cm = D ? 0.68 : 0.5, corr = clamp(off * (enc ? 0.25 : D ? 0.25 : 0.08), -cm, cm) * (L.axis === 'x' ? -L.dir : L.dir);
       steer = clamp(angleDiff(this.yaw, want + corr) * 2, -1, 1);
-      throttle = enc ? (this.speed < 2 ? 0.25 : 0) : this.speed < 13 ? 0.6 : 0;
+      throttle = enc ? (this.speed < 2 ? 0.25 : 0) : this.speed < (D ? 8 : 13) ? 0.6 : 0;
       if (enc && this.speed > 4) brake = true;
       // freia se tiver alguém na frente
       const ahead = _ahead.set(this.pos.x + Math.sin(this.yaw) * 7, 0, this.pos.z + Math.cos(this.yaw) * 7);
-      const blocked = bloqueadoNaFrente(this, ahead.x, ahead.z, G.player.inCar ? G.player.inCar.pos : G.player.pos);
+      const ign = D?.obst || null, jogC = G.player.inCar ? (ign === G.player.inCar ? null : G.player.inCar.pos) : G.player.pos;
+      const blocked = bloqueadoNaFrente(this, ahead.x, ahead.z, jogC, ign);
+      if (D) {
+        // terminou de passar (o obstáculo ficou para trás) → volta para a faixa • desiste se vier alguém de frente
+        D.t += dt; const o = D.obst, atras = (o.pos.x - this.pos.x) * Math.sin(this.yaw) + (o.pos.z - this.pos.z) * Math.cos(this.yaw) < -(this.T.l / 2 + o.T.l / 2 + 1.5);
+        // (veio alguém de frente: espera parado na contramão; quem vem contorna — ver obstaculoParado)
+        if (atras || D.t > 14 || !G.cars.includes(o)) this.desvio = null;
+        else if (D.re > 0) { D.re -= dt; throttle = -0.7; brake = false; steer = 0; } // colado no obstáculo: dá uma ré antes de sair
+      } else if (blocked && this.blockT > 0.8 && Math.abs(this.speed) < 1.5 && obstaculoParado(this._blkBy) && !this.T.bus && contramaoLivre(this, L, meio * 2 - L.c)) {
+        const o = this._blkBy, vao = (o.pos.x - this.pos.x) * Math.sin(this.yaw) + (o.pos.z - this.pos.z) * Math.cos(this.yaw) - (this.T.l / 2 + o.T.l / 2);
+        this.desvio = { obst: o, t: 0, re: vao < 3.5 ? 0.65 : 0 }; this.blockT = 0; this._tBlk = undefined;
+      }
       // também freia para bicho/monstro na pista (antes passava por cima e engavetava os carros de trás)
       // [trânsito] freia também para pedestre na frente (raio menor que o dos bichos)
       const beast = !blocked && G.actors.some(a => { if (a.dead) return false; const r = (a.K.monster || !a.model.biped) ? 5 : 2.6; return Math.abs(a.pos.x - ahead.x) < r && Math.abs(a.pos.z - ahead.z) < r; });
@@ -375,16 +426,32 @@ export class Car {
     if (this.drowned) throttle = 0;
     // ---- física arcade ----
     const max = T.max * (this.boost && G.t < this.boost ? 1.5 : 1);
-    if (throttle > 0) this.speed += T.accel * throttle * dt * (this.speed < 0 ? 2.5 : 1);
+    const mine = this.driver === 'player';
+    // [direção] carro do jogador: marchas (giro 0-1 em this._rpm para o som) e força que cai perto da final (arranca
+    // forte e "pesa" no fim, em vez de acelerar igual até bater na máxima); trânsito continua com a física antiga
+    let kAcel = 1;
+    if (mine && !T.tank) {
+      const v = Math.max(0, this.speed) / Math.max(1, max), MR = T.bike ? MARCHAS_MOTO : MARCHAS;
+      let g = this._marchaN || 1;
+      while (g < MR.length - 1 && v > MR[g]) g++;
+      while (g > 1 && v < MR[g - 1] * 0.9) g--;
+      if (g > (this._marchaN || 1) && throttle > 0) this._trocaT = 0.14; // troca de marcha: um tranquinho rápido
+      this._marchaN = g; const lo = MR[g - 1] * 0.8, hi = MR[g];
+      this._rpm = clamp((v - lo) / Math.max(0.01, hi - lo), 0, 1) * (throttle > 0 ? 1 : 0.85);
+      kAcel = this.speed >= 0 ? clamp(1.35 - 0.75 * v, 0.55, 1.35) : 1;
+      if ((this._trocaT = (this._trocaT || 0) - dt) > 0) kAcel *= 0.55;
+    }
+    if (throttle > 0) { if (this.speed < max) this.speed += T.accel * throttle * dt * (this.speed < 0 ? 2.5 : kAcel); }
     else if (throttle < 0) this.speed += T.accel * throttle * dt * (this.speed > 0 ? 2.5 : 0.6);
     else this.speed *= 1 - 0.6 * dt;
     // [manobras] Espaço: rápido = DRIFT (a traseira escorrega e o carro desliza de lado); devagar = freio de mão
-    const mine = this.driver === 'player';
     const canDrift = mine && !T.tank && !T.bus && Math.abs(this.speed) > 11;
     const drifting = canDrift && brake;
     if (brake && !drifting) this.speed *= 1 - 3 * dt;
     if (drifting) this.speed *= 1 - 0.3 * dt; // no drift perde pouca velocidade (dá para acelerar e manter)
-    this.speed = clamp(this.speed, -max * 0.35, max);
+    // acima da máxima (acabou o turbo/aditivada/nitro): perde o excesso aos poucos (antes cortava num quadro = tranco)
+    if (this.speed > max) this.speed = Math.max(max, this.speed - Math.max(0.5, this.speed - max) * Math.min(1, dt * 1.2));
+    this.speed = clamp(this.speed, -max * 0.35, T.max * 1.6);
     // [manobras] empinada da moto (Ctrl): sobe a frente, vira menos e ganha um pouco de aceleração
     if (T.bike && mine) {
       const want = this.ctrlHeld && this.speed > 4 && !this.air ? 0.5 + (throttle > 0 ? 0.14 : 0) + Math.sin(G.t * 2.7) * 0.05 : 0;
@@ -395,8 +462,11 @@ export class Car {
       steer *= 1 - 0.65 * Math.min(1, this.wheelie / 0.5);
     } else if (this.wheelie) this.wheelie = 0;
     const grip = drifting ? 2.6 * (T.bike ? 1.15 : 1.55) : brake ? 2.6 : 1.9;
-    this.steer += (steer - this.steer) * Math.min(1, dt * 8);
-    this.yaw += this.steer * clamp(this.speed / 9, -1, 1) * grip * dt;
+    // [direção] volante volta ao centro mais rápido do que vira; em alta velocidade o carro do jogador vira menos
+    // (antes virava igual a 30 km/h e a 200 km/h = carro "nervoso"); no drift continua solto
+    this.steer += (steer - this.steer) * Math.min(1, dt * (steer === 0 || Math.sign(steer) !== Math.sign(this.steer) ? 11 : 7));
+    const kVira = mine && !drifting ? 1 - 0.36 * clamp((Math.abs(this.speed) - 14) / 36, 0, 1) : 1;
+    this.yaw += this.steer * clamp(this.speed / 9, -1, 1) * grip * kVira * dt;
     const f = this.forward;
     // [manobras] direção em que o carro realmente anda: segue o bico com atraso (grande no drift, mínimo no normal)
     if (!mine || this.travel == null || Math.abs(this.speed) < 2) this.travel = this.yaw;
@@ -466,16 +536,30 @@ export class Car {
     // atropelar o jogador a pé
     if (Math.abs(this.speed) > 8 && this.driver !== 'player' && !G.player.inCar && !G.player.ride && !G.player.dead && Math.hypot(G.player.pos.x - this.pos.x, G.player.pos.z - this.pos.z) < this.T.l / 2 + 0.4) { G.player.damage(Math.abs(this.speed) * 1.5, this); G.player.pos.addScaledVector(f, 3); }
     // carro com carro
+    // [colisão] caixa girada contra caixa girada (antes era círculo: na batida de traseira um carro entrava 1 m no outro)
     for (const o of G.cars) {
-      if (o === this || o.falling || o.air) continue;
-      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, dd = Math.hypot(dx, dz), min = (this.T.w + o.T.w) / 2 + 1.2;
-      if (dd < min && dd > 0.01) {
-        const push = (min - dd) / 2; this.pos.x += dx / dd * push; this.pos.z += dz / dd * push;
-        if (!o.wreck) { o.pos.x -= dx / dd * push; o.pos.z -= dz / dd * push; }
-        const rel = Math.abs(this.speed - (o.speed || 0));
+      if (o === this || o.falling || o.air || !o.T) continue;
+      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, rr = (Math.hypot(this.T.w, this.T.l) + Math.hypot(o.T.w, o.T.l)) / 2;
+      if (dx * dx + dz * dz > rr * rr || Math.abs((this.pos.y || 0) - (o.pos.y || 0)) > 2.5) continue;
+      const S = sepCaixas(this, o, dx, dz);
+      if (S) {
+        // quem é mais pesado sai menos do lugar (tanque/ônibus empurram carro; carcaça é pesada)
+        const mt = this.T.w * this.T.l, mo = o.T.w * o.T.l * (o.wreck ? 3 : 1), k = mo / (mt + mo);
+        this.pos.x += S.nx * S.pen * k; this.pos.z += S.nz * S.pen * k;
+        o.pos.x -= S.nx * S.pen * (1 - k); o.pos.z -= S.nz * S.pen * (1 - k);
+        // velocidade de aproximação na direção do choque (antes: diferença das velocidades escalares → batida de frente não dava dano)
+        const ta = this.travel ?? this.yaw, tb = o.travel ?? o.yaw, os = o.speed || 0;
+        const vn = (Math.sin(ta) * this.speed - Math.sin(tb) * os) * S.nx + (Math.cos(ta) * this.speed - Math.cos(tb) * os) * S.nz;
+        const rel = Math.max(0, -vn);
         const npcOnly = this.driver === 'npc' && (o.driver === 'npc' || !o.driver);
-        if (rel > 10 && this.cooldown <= 0 && !npcOnly) { this.cooldown = 0.4; sfx.crash(this.pos); this.damage(rel * 1.5, o.driver === 'player' ? G.player : o); o.damage(rel * 1.5, this.driver === 'player' ? G.player : this); if (this.driver === 'player' || o.driver === 'player') G.shake = Math.max(G.shake, rel / 50); }
-        this.speed *= 0.6;
+        if (rel > 10 && this.cooldown <= 0 && !npcOnly) { this.cooldown = 0.4; o.cooldown = Math.max(o.cooldown || 0, 0.4); sfx.crash(this.pos); this.damage(rel * 1.5, o.driver === 'player' ? G.player : o); o.damage(rel * 1.5, this.driver === 'player' ? G.player : this); if (this.driver === 'player' || o.driver === 'player') G.shake = Math.max(G.shake, rel / 50); }
+        // troca de impulso na direção do choque (antes os dois freavam juntos e o carro atingido nem se mexia):
+        // o mais leve perde/ganha mais velocidade; quem leva uma batida de traseira é empurrado para frente
+        if (rel > 0.3) {
+          const fa = Math.sin(ta) * S.nx + Math.cos(ta) * S.nz, fo = Math.sin(tb) * S.nx + Math.cos(tb) * S.nz;
+          this.speed += rel * k * fa * 0.9;
+          if (!o.wreck && !o.falling && o.speed != null) o.speed -= rel * (1 - k) * fo * 0.9;
+        }
       }
     }
     this.cooldown -= dt;
@@ -494,6 +578,13 @@ export class Car {
     const wl = this.wheelie || 0, wr = T.l * 0.36;
     m.position.set(this.pos.x, this.pos.y + (wl ? Math.sin(wl) * wr - (1 - Math.cos(wl)) * 0.3 : 0), this.pos.z); m.rotation.order = 'YXZ'; m.rotation.set(-(this.pitch || 0) - wl, this.yaw, this.roll || 0);
     m.userData.body.rotation.z = -this.steer * clamp(this.speed / max, -1, 1) * (T.bike ? 0.55 : T.bus ? 0.03 : 0.06);
+    // [direção] peso: o bico afunda na freada e levanta na arrancada (só o carro do jogador; só visual, no modelo todo
+    // porque o dano.js usa a inclinação da carroceria para o pneu furado)
+    if (mine && !T.bike && !T.tank && dt > 0) {
+      const a = (this.speed - (this._vAnt ?? this.speed)) / dt; this._vAnt = this.speed;
+      this._mergulho = (this._mergulho || 0) + (clamp(-a * 0.0032, -0.035, 0.05) - (this._mergulho || 0)) * Math.min(1, dt * 7);
+      m.rotation.x += this._mergulho;
+    } else if (this._mergulho) { this._mergulho = 0; this._vAnt = undefined; }
     if (T.bike) { m.userData.rider.visible = this.driver === 'npc'; if (Math.abs(this.speed) < 1 && !this.driver) m.userData.body.rotation.z = 0.16; } // parada: apoiada no descanso
     m.userData.wheels.forEach((w, i) => { w.rotation.x += this.speed * dt / (T.bike ? 0.34 : 0.42); if (i < (T.bike ? 1 : 2)) w.rotation.y = this.steer * 0.4; });
     if (m.userData.siren) { const on = Math.floor(G.t * 6) % 2; m.userData.siren[0].color.setHex(on ? 0xff0000 : 0x330000); m.userData.siren[1].color.setHex(on ? 0x000a33 : 0x0044ff); }
@@ -572,7 +663,7 @@ function relocarTransito(c) {
     const L = pick(lanes), along = clamp((L.axis === 'x' ? P.z : P.x) + (Math.random() < 0.5 ? -1 : 1) * rand(110, 170), -HALF + 10, HALF - 10);
     const x = L.axis === 'x' ? L.c : along, z = L.axis === 'x' ? along : L.c;
     if (Math.hypot(x - P.x, z - P.z) < 90 || G.noCampoDeVisao?.(x, z) || G.cars.some(o => o !== c && Math.hypot(o.pos.x - x, o.pos.z - z) < 10)) continue;
-    c.pos.set(x, 0, z); c.yaw = c.travel = laneYaw(L); c.lane = L; c.speed = 0; c.steer = 0; return true;
+    c.pos.set(x, 0, z); c.yaw = c.travel = laneYaw(L); c.lane = L; c.speed = 0; c.steer = 0; c.desvio = null; c.blockT = 0; return true;
   }
   return false;
 }

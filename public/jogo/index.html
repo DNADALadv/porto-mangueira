@@ -25,7 +25,7 @@
   #stars { font-size: 38px; letter-spacing: 1px; transition: opacity .4s; } #stars span { color: rgba(0,0,0,.45); -webkit-text-stroke: 1.5px #fff; } #stars span.on { color: #fff; -webkit-text-stroke: 1.5px #000; } #stars.flash span.on { color: #4a7dff; }
   #inv { font-weight: 900; color: var(--gold); font-size: 20px; }
   /* baixo esquerdo: radar retangular + vida e colete */
-  #bottomleft { left: 26px; bottom: 26px; }
+  #bottomleft { left: 26px; bottom: 44px; } /* [hud] 44: deixa a barra do Olho de Falcão embaixo sem cobrir o status da live */
   #minimap { width: 320px; height: 200px; display: block; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.65), inset 0 0 0 2px rgba(0,0,0,.6); outline: 2px solid rgba(0,0,0,.55); }
   .bars { display: grid; grid-template-columns: 58% 1fr; gap: 4px; margin-top: 4px; width: 320px; }
   .bar { height: 9px; background: rgba(0,0,0,.6); overflow: hidden; border: 1px solid rgba(0,0,0,.6); }
@@ -75,15 +75,21 @@
   #hitmarker.on { animation: hm .25s; } @keyframes hm { 0% { opacity: 1; transform: rotate(45deg) scale(.9); } 100% { opacity: 0; transform: rotate(45deg) scale(.5); } }
   #vignette { inset: 0; opacity: 0; transition: opacity .3s; background: radial-gradient(ellipse at center, transparent 45%, rgba(200,0,0,.75)); }
   /* feed da live */
-  #feed { right: 28px; top: 200px; width: 380px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  #feed { right: 28px; top: calc(200px + var(--mpH, 0px)); transition: top .2s; width: 380px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   .feed-item { background: rgba(10,10,20,.72); border-radius: 12px; padding: 7px 12px; font-size: 16px; font-weight: 600; border-right: 5px solid var(--cyan); animation: fin .3s; max-width: 380px; text-align: right; }
   .feed-item.help { border-color: #30d158; } .feed-item.sab { border-color: #ff3b5c; } .feed-item.legend { border-color: var(--gold); background: rgba(60,40,0,.8); } .feed-item.chat { border-color: #8e8e93; font-size: 14px; }
   .feed-item.out { opacity: 0; transition: opacity .6s; }
   @keyframes fin { from { transform: translateX(40px); opacity: 0; } }
   /* tabela de presentes */
-  #legend { left: 26px; top: 86px; width: 290px; max-height: calc(100vh - 380px); overflow: hidden; background: rgba(10,10,20,.66); border-radius: 14px; padding: 10px 14px; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+  #legend { left: 26px; top: calc(86px + var(--ajudaDesloc, 0px)); transition: top .2s; width: 290px; max-height: calc(100vh - 380px - var(--ajudaDesloc, 0px)); overflow: hidden; background: rgba(10,10,20,.66); border-radius: 14px; padding: 10px 14px; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
   #legend.hide { display: none; } #legend .lh { font-weight: 900; color: var(--gold); margin-top: 4px; letter-spacing: .5px; } #legend .lh.sab { color: #ff6b6b; }
   #legend b { display: inline-block; min-width: 46px; } .t0 { color: #c7cbd6; } .t1 { color: var(--cyan); } .t2 { color: var(--gold); } .t3 { color: #ff4d6d; }
+  /* [hud] tabela compacta (tecla L: completa → compacta → escondida) */
+  #legend .lg-mini { display: none; } #legend.compacta .lg-full { display: none; } #legend.compacta .lg-mini { display: block; }
+  #legend.compacta { width: auto; max-width: min(430px, 46vw); font-size: 12px; line-height: 1.5; padding: 6px 11px; border-radius: 10px; }
+  #legend.compacta b { min-width: 0; } #legend.compacta .lh { display: inline; margin: 0; }
+  .lg-tecla { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; background: rgba(255,255,255,.85); color: #111; font: 900 10px/1.5 'Segoe UI', Arial; vertical-align: 1px; letter-spacing: 0; }
+  #legend .lg-full .lh:first-child .lg-tecla { float: right; margin-top: 2px; }
   /* avisos */
   #announce { left: 50%; top: 22%; transform: translateX(-50%); text-align: center; opacity: 0; }
   #announce.show { animation: ann 3.8s forwards; }
@@ -158,9 +164,11 @@
   #settings .row select, #settings .row input[type=range] { width: 100%; } #settings .row select { background: #0d0d14; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 6px; font-size: 15px; }
   #settings .row input[type=checkbox] { width: 22px; height: 22px; justify-self: start; }
   #settings .row b { color: var(--gold); text-align: right; }
-  #settings .btns { display: flex; justify-content: space-between; margin-top: 18px; }
+  #settings .btns { display: flex; justify-content: space-between; margin-top: 18px; position: sticky; bottom: -22px; padding: 12px 0 14px; background: rgb(18,18,28); border-top: 1px solid #ffffff12; } /* [hud] botões sempre à vista (no celular ficavam escondidos lá embaixo) */
+  body.toque #settings .btns { bottom: -12px; margin-top: 8px; padding: 8px 0 10px; }
   #settings .btns button { border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 800; cursor: pointer; background: #2a2a3c; color: #fff; font-size: 15px; }
   #settings .btns .primary { background: var(--pink); }
+  body.toque #radioTag { top: calc(96px + env(safe-area-inset-top)) !important; font-size: 13px !important; } /* [hud] no celular o feed fica no topo central */
   .disclaimer { position: absolute; bottom: 14px; font-size: 12px; color: #888; }
 
   /* ---------- tela inicial: Battle Boys (minimalista, fundo preto) ---------- */
@@ -227,7 +235,7 @@
     <div class="dc-auto" id="dcAuto"></div></div>
 </div>
 
-<div id="mpList" style="position:fixed;top:232px;right:24px;z-index:6;font:600 13px 'Segoe UI',Arial;color:#fff;text-shadow:0 1px 3px #000;text-align:right;line-height:1.5;pointer-events:none"></div>
+<div id="mpList" style="position:fixed;top:196px;right:28px;z-index:6;font:600 13px 'Segoe UI',Arial;color:#fff;text-shadow:0 1px 3px #000;text-align:right;line-height:1.5;pointer-events:none"></div>
 <div class="screen show" id="title">
   <div class="bb-wrap">
     <div class="bb-logo">BATTLE<span>BOYS</span></div>
@@ -268,7 +276,7 @@
     <button class="btn ghost" id="openSettings">⚙️ TODAS AS CONFIGURAÇÕES</button>
   </div>
   <div class="pz-page" data-aba="creditos"><div class="pz-cred" id="pzCreditos"></div></div>
-  <div class="pz-dica">P continua • Q / E trocam de aba</div>
+  <div class="pz-dica">P ou ESC continua • Q / E trocam de aba • 🎮 Start continua, LB / RB trocam de aba</div>
 </div></div>
 <div class="screen" id="settings"></div>
 <div class="hud" id="fps"></div>

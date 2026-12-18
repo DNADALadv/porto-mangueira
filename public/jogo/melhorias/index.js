@@ -16,5 +16,14 @@ import './radio.js';     // rádio do carro: 5 estações, tecla T
 import './acrobacia.js'; // pouso de herói, mergulho (Shift no ar) e câmera dinâmica (+ player.js [acrobacia])
 import './combate.js';   // combo corpo a corpo, esquiva perfeita (Z), foco, golpe final (+ player.js [combate])
 import './colisao.js';   // jogador, pessoas, inimigos e carros não se atravessam (+ player.js [colisao])
+import './fisica.js';     // Jolt Physics (preguiçoso, fora do modo leve)
+import './destruicao.js'; // muros de tijolo destrutíveis + crateras
 import './escape.js';    // fogo e estalos no escapamento + ronco esportivo com marchas (fastback, esportivo, cupê, viatura)
 import './distancia.js';  // desempenho: não desenha carros e pessoas escondidos pela névoa
+import './missoes.js';   // [missoes] campanha com 8 missões, nível/reputação e desafios do dia (F2 = diário)
+import './velhooeste.js'; // Vila Rio Seco (velho oeste) + saloon e casas de madeira; usa plato.js
+import './novayork.js';  // Nova York no leste (prédios CC BY + arranha-céus); usa plato.js
+import './praiakit.js';  // guarda-sóis, cadeiras e caixas térmicas na orla
+import './efeitos.js';    // Effekseer: explosões, faíscas, magias (preguiçoso; desligado no modo leve)
+import './navegacao.js';  // Recast: malha de navegação por blocos, caminhos da IA e multidão (G.nav)
+// terreno.js é carregado pelo main.js depois da semente (ele espera G.scene/G.world: import estático travaria o carregamento)

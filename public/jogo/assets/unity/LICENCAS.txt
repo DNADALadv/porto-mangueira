@@ -58,3 +58,38 @@ Fazenda (assets/unity/fazenda/, Sketchfab, CC BY 4.0): porco "Piglet" por grs; g
 Posto de gasolina (assets/unity/posto/): "Old Gas Station" por CGMeller (Sketchfab), CC BY 4.0.
 Armas extras (assets/unity/armas2/, Sketchfab, CC BY 4.0): M4 "M4 FPS Weapon Animations Pack V1" por BarcodeGames; "Scorpion | First Person Animations" por 1Matzh (com "CZ Scorpion Evo3 A1" por AlexFinsher e "Division Agent (Rigged)" por Blue-Spirit); revólver, .50, carabina, faca e SMGs duplas por DJMaesen (bumstrum). Sons CC0: The Free Firearm Sound Library (Ben Jaszczak et al., OpenGameArt) e Freesound (".357 Magnum Revolver Gunshot", "50 Cal MG").
 Lugares novos (Sketchfab, CC BY 4.0): "Fire Station No. 1" por CommonSpence (bombeiros); "BUS-STATION" por sherif shawky (rodoviária); "Pigeon" por kenchoo e "Animated pigeon" por xyina124 (pombos); "Rigged Low-Poly Bearded Dragon Hunt" por nataliedesign (dragão-barbudo). Mato (Poly Haven, CC0): fern_02, dead_tree_trunk, tree_stump_01, dry_branches_medium_01. Ilha das Mansões reaproveita as mansões de zigurat (CC BY 4.0).
+
+
+# Vila Rio Seco (velho oeste)
+Vila Rio Seco (velho oeste) — modelos do Sketchfab, todos CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+vindos do projeto Unity OpenWorldGame (CREDITOS.md). Otimizados (texturas 512 webp + Draco).
+vila.glb        "Western City" — daspanjo (modelo 2c6b404ab51a4fdeb47b991a936f29dd)
+saloon.glb      "Wild West" — ruslans3d (08f4a20310434aeab6a3eab24bc10524)
+banco.glb       "Old Western Bank With Interior" — Elvair Lima (e55eb272bc1440bf93e5dc10ccf73698)
+armazem.glb     "General Store" — sixpence (9ddf3d7402c64543a820cecebcc639b2)
+casinha.glb     "Wild West small wooden house scene" — ta.holovan (f9cff9ae1bd245e79cdcd75ea5fe165f)
+estabulo.glb    "Horse stable" — ta.holovan (c510f246b5b44027b4fa52f44982aa73)
+carroca.glb     "Wild West - Carriage" — ta.holovan (fa88f19121de41c0aa2a74c6d20ef95b)
+celeiro.glb     "Old wooden barn" — Elizabeth Watts (4887c7e3de244a9db3eb5b4974418b1b)
+casa_velha.glb  "Old House Wooden Enterable" — YadroGames (7f496b3002d24341a618408cb8221e8c)
+casa_eua.glb    "Countryside Home in USA" — deerdesign.vn (6b456f3c136a462ba1b4147dde93df2a)
+cabana_int.glb  "Log Cabin Interior" — ollimoisio (b53e349e8e0e4714b4a40c02e9a411c9)
+cabana.glb      "Log Cabin (Free Download)" — Kless (2657189dbdff49fdb20ba33d6ebd5c52)  [convertido, não usado: 130k triângulos]
+caixadagua.glb  "Low Poly Western Watertower" — staticcc (b62fd3f5aa4541b78065fe56565d88f8)
+feno.glb        "Hay bales" — Abby Crawford (9a9f28d0e59a43e49d860912c47b8767)
+moinho/poco/poste.glb "Desert Western Village Town Modular" — Marcel_022 (7dd263a780454eb4b91a2de0a4d6cf98)
+mesa/sofa.glb   "Day 5. Final: The Western Saloon" — Olyona Kuznetsova (eae41b9840fd4b60b6dbc64c77cb4caf)
+
+
+# Nova York
+Prédios (Sketchfab, CC BY 4.0) do projeto Unity — convertidos, ainda sem módulo que os use:
+apt505, chicago, nycdwell, nychomes, oldnyc — 99.Miles; kyan — kyantoran; brickshop, oldpack — Fridqeir (Frid.blend);
+brooklynrow, brooklyntwin — B0rn2D13.  (O "Generated NYC City" da Unity é Sketchfab Free Standard e ficou de fora.)
+
+
+# Praia
+beach_kit.glb — "Beach kit", jungle_jim (Sketchfab 6e0e5cc33a1542679f8383e9e260eb90), CC BY 4.0. Convertido, ainda sem módulo.
+
+
+# Efeitos de partículas
+Efeitos de exemplo do Effekseer (CC0) — Effekseer e colaboradores. Runtime EffekseerForWebGL (MIT). Recast Navigation JS (MIT). Jolt Physics JS (MIT).
